@@ -1596,8 +1596,13 @@
     const unit = exp.meta.concUnit || "mg/L";
     const view = state.views.vibrio;
 
+    if (!$("vibrio-edit-id").value) {
+      toggleVibrioTypeUI($("vibrio-type").value || "sample");
+    }
+
     const activeVibrio = exp.vibrioEntries.filter((e) => !e.ignored);
-    const contactTimes = Array.from(new Set(activeVibrio.map((e) => Number(e.contactMin) || 30))).sort((a, b) => a - b);
+    const expandedActive = M.expandVibrioEntries(activeVibrio);
+    const contactTimes = Array.from(new Set(expandedActive.map((e) => Number(e.contactMin) || 30))).sort((a, b) => a - b);
     const contactSel = $("vibrio-filter-contact");
     if (state.vibrioContactMin === null || !contactTimes.includes(state.vibrioContactMin)) {
       state.vibrioContactMin = contactTimes.includes(30) ? 30 : contactTimes[0] ?? 30;
@@ -1605,12 +1610,12 @@
     contactSel.innerHTML =
       contactTimes.length > 0
         ? contactTimes.map((t) => `<option value="${t}" ${t === state.vibrioContactMin ? "selected" : ""}>${t} min</option>`).join("")
-        : `<option value="30">30 min</option>`;
+        : `<option value="15">15 min</option><option value="30" selected>30 min</option>`;
 
     exp.vibrioRefConfig = S.normalizeVibrioRefConfig(exp.vibrioRefConfig);
     syncVibrioRefForm(exp);
 
-    const activeForTime = activeVibrio.filter((e) => (Number(e.contactMin) || 30) === state.vibrioContactMin);
+    const activeForTime = expandedActive.filter((e) => (Number(e.contactMin) || 30) === state.vibrioContactMin);
     const uniqueConcs = Array.from(
       new Set(activeForTime.filter((e) => e.sampleType !== "reference").map((e) => Number(e.concentration)).filter(Number.isFinite))
     ).sort((a, b) => a - b);
@@ -1661,9 +1666,12 @@
     const listEl = $("vibrio-entries-list");
     const editId = $("vibrio-edit-id").value;
     if (exp.vibrioEntries.length === 0) {
-      listEl.innerHTML = `<div class="empty-list">No Vibrio readings yet.<br/>Add 2% NaCl controls (I₀, I₃₀) and sample wells above.</div>`;
+      listEl.innerHTML = `<div class="empty-list">No Vibrio readings yet.<br/>Add 2% NaCl controls (I₀, I₁₅, I₃₀) and sample wells above.</div>`;
     } else {
-      const sorted = [...exp.vibrioEntries].sort((a, b) => Number(a.contactMin || 30) - Number(b.contactMin || 30) || Number(a.concentration) - Number(b.concentration));
+      const typeOrder = (t) => (t === "control" ? 0 : t === "sample" || !t ? 1 : 2);
+      const sorted = [...exp.vibrioEntries].sort(
+        (a, b) => typeOrder(a.sampleType) - typeOrder(b.sampleType) || Number(a.concentration) - Number(b.concentration)
+      );
       listEl.innerHTML = sorted
         .map((e) => {
           const isCtrl = e.sampleType === "control" || (e.sampleType !== "reference" && Number(e.concentration) === controlConc);
@@ -1676,15 +1684,30 @@
             isRef && Number.isFinite(Number(e.znMl)) && Number.isFinite(Number(e.naclMl))
               ? ` · ${e.znMl}:${e.naclMl} mL (${(Number(e.znRatio) || 0).toFixed(3)})`
               : "";
+          const expanded = M.expandVibrioEntries([e]);
+          const times = expanded.map((x) => x.contactMin);
+          const timeBadge =
+            times.length > 1
+              ? `${times.join(" & ")} min`
+              : times.length === 1
+              ? `${times[0]} min`
+              : `${Number(e.contactMin || 30)} min`;
+          const lumParts = [`I₀=${e.i0}`];
+          const e15 = expanded.find((x) => x.contactMin === 15);
+          const e30 = expanded.find((x) => x.contactMin === 30);
+          const eOther = expanded.find((x) => x.contactMin !== 15 && x.contactMin !== 30);
+          if (e15) lumParts.push(`I₁₅=${e15.it}`);
+          if (e30) lumParts.push(`I₃₀=${e30.it}`);
+          if (eOther) lumParts.push(`I${eOther.contactMin}=${eOther.it}`);
           return `
             <div class="entry-item ${e.id === editId ? "editing" : ""} ${isIgnored ? "ignored" : ""}">
               <div class="entry-main">
                 <div class="entry-top">
                   <span class="entry-conc-tag ${isCtrl ? "control" : ""}">${tag}</span>
-                  <span class="entry-val">${Number(e.contactMin || 30)} min</span>
+                  <span class="entry-val">${timeBadge}</span>
                   ${isIgnored ? `<span class="entry-ignored-tag">Ignored</span>` : ""}
                 </div>
-                <div class="entry-sub">I₀=${e.i0} → Iₜ=${e.it}${ratioDetail}${e.well ? ` · ${escapeHtml(e.well)}` : ""}</div>
+                <div class="entry-sub">${lumParts.join(" · ")}${ratioDetail}${e.well ? ` · ${escapeHtml(e.well)}` : ""}</div>
               </div>
               <div class="entry-actions">
                 ${renderEntryToggleHtml("vibrio", e.id, isIgnored)}
@@ -1874,6 +1897,7 @@
   function resetVibrioForm(keepType = false) {
     const prevType = keepType ? $("vibrio-type").value : "sample";
     $("vibrio-edit-id").value = "";
+    $("vibrio-legacy-contact").value = "";
     $("vibrio-form-title").textContent = "New Vibrio Reading";
     $("vibrio-submit-btn").textContent = "Add Luminescence Reading";
     $("vibrio-cancel-edit").hidden = true;
@@ -1881,12 +1905,15 @@
     $("vibrio-delete-wrap").open = false;
     disarmButton($("vibrio-delete-btn"));
     $("vibrio-type").value = prevType || "sample";
-    $("vibrio-conc").value = "";
+    $("vibrio-conc").value = prevType === "control" ? "0" : "";
     $("vibrio-zn-ml").value = "1";
     $("vibrio-nacl-ml").value = "0";
     $("vibrio-well").value = "";
     $("vibrio-i0").value = "";
-    $("vibrio-it").value = "";
+    $("vibrio-i15").value = "";
+    $("vibrio-i30").value = "";
+    if ($("vibrio-legacy-it")) $("vibrio-legacy-it").value = "";
+    if ($("vibrio-legacy-it-wrap")) $("vibrio-legacy-it-wrap").hidden = true;
     toggleVibrioTypeUI($("vibrio-type").value);
   }
 
@@ -4159,12 +4186,31 @@
       if (!Array.isArray(exp.vibrioEntries)) exp.vibrioEntries = [];
       const editId = $("vibrio-edit-id").value;
       const sampleType = $("vibrio-type").value || "sample";
-      const contactMin = Number($("vibrio-contact").value) || 30;
       const i0 = Number($("vibrio-i0").value);
-      const it = Number($("vibrio-it").value);
-      if (!Number.isFinite(i0) || i0 <= 0 || !Number.isFinite(it) || it < 0) return;
+      const raw15 = $("vibrio-i15").value.trim();
+      const raw30 = $("vibrio-i30").value.trim();
+      const has15 = raw15 !== "" && Number.isFinite(Number(raw15)) && Number(raw15) >= 0;
+      const has30 = raw30 !== "" && Number.isFinite(Number(raw30)) && Number(raw30) >= 0;
+      const i15 = has15 ? Number(raw15) : null;
+      const i30 = has30 ? Number(raw30) : null;
 
-      let conc = Number($("vibrio-conc").value);
+      const legacyMin = Number($("vibrio-legacy-contact")?.value);
+      const rawLegacyIt = $("vibrio-legacy-it")?.value.trim() || "";
+      const hasLegacy = Number.isFinite(legacyMin) && legacyMin > 0 && rawLegacyIt !== "" && Number.isFinite(Number(rawLegacyIt)) && Number(rawLegacyIt) >= 0;
+
+      if (!Number.isFinite(i0) || i0 <= 0) {
+        toast("Enter a valid initial luminescence I₀ (> 0)");
+        $("vibrio-i0")?.focus();
+        return;
+      }
+      if (!has15 && !has30 && !hasLegacy) {
+        toast("Enter at least one final luminescence reading (I₁₅ or I₃₀)");
+        $("vibrio-i15")?.focus();
+        return;
+      }
+
+      const rawConc = $("vibrio-conc").value.trim();
+      let conc = rawConc === "" && sampleType === "control" ? 0 : Number(rawConc);
       let refMeta = {};
       if (sampleType === "reference") {
         const stockMgL = getCurrentVibrioRefStockMgL();
@@ -4190,13 +4236,18 @@
       const entry = {
         id: editId || S.uid("vib"),
         sampleType,
-        contactMin,
         concentration: conc,
         ...refMeta,
         well: $("vibrio-well").value.trim(),
         i0,
-        it,
+        i15,
+        i30,
       };
+      if (hasLegacy) {
+        entry.contactMin = legacyMin;
+        entry.it = Number(rawLegacyIt);
+      }
+
       if (editId) {
         preserveIgnored(exp.vibrioEntries, editId, entry);
         const idx = exp.vibrioEntries.findIndex((e) => e.id === editId);
@@ -4206,7 +4257,15 @@
         exp.vibrioEntries.push(entry);
         toast("Vibrio reading added");
       }
-      state.vibrioContactMin = contactMin;
+
+      const availableTimes = [];
+      if (has15) availableTimes.push(15);
+      if (has30) availableTimes.push(30);
+      if (hasLegacy) availableTimes.push(legacyMin);
+      if (state.vibrioContactMin === null || !availableTimes.includes(state.vibrioContactMin)) {
+        state.vibrioContactMin = availableTimes.includes(30) ? 30 : availableTimes[0] ?? 30;
+      }
+
       resetVibrioForm(sampleType === "reference");
       persist();
       renderExperimentHeader();
@@ -4226,7 +4285,6 @@
       if (!item) return;
       $("vibrio-edit-id").value = item.id;
       $("vibrio-type").value = item.sampleType || "sample";
-      $("vibrio-contact").value = String(item.contactMin || 30);
       $("vibrio-conc").value = item.concentration;
       if (item.sampleType === "reference") {
         const stock = Number.isFinite(Number(item.stockMgL)) && Number(item.stockMgL) > 0
@@ -4243,8 +4301,24 @@
       }
       toggleVibrioTypeUI(item.sampleType || "sample");
       $("vibrio-well").value = item.well || "";
-      $("vibrio-i0").value = item.i0;
-      $("vibrio-it").value = item.it;
+      $("vibrio-i0").value = item.i0 ?? "";
+
+      const expanded = M.expandVibrioEntries([item]);
+      const e15 = expanded.find((x) => x.contactMin === 15);
+      const e30 = expanded.find((x) => x.contactMin === 30);
+      const eOther = expanded.find((x) => x.contactMin !== 15 && x.contactMin !== 30);
+      $("vibrio-i15").value = e15 ? String(e15.it) : "";
+      $("vibrio-i30").value = e30 ? String(e30.it) : "";
+      if (eOther && $("vibrio-legacy-it-wrap")) {
+        $("vibrio-legacy-contact").value = String(eOther.contactMin);
+        $("vibrio-legacy-contact-label").textContent = `${eOther.contactMin} min`;
+        $("vibrio-legacy-it").value = String(eOther.it);
+        $("vibrio-legacy-it-wrap").hidden = false;
+      } else if ($("vibrio-legacy-it-wrap")) {
+        $("vibrio-legacy-contact").value = "";
+        $("vibrio-legacy-it").value = "";
+        $("vibrio-legacy-it-wrap").hidden = true;
+      }
       $("vibrio-form-title").textContent = "Edit Vibrio Reading";
       $("vibrio-submit-btn").textContent = "Update Reading";
       $("vibrio-cancel-edit").hidden = false;
@@ -4355,8 +4429,9 @@
       const a = state.lastVibrioAnalysis;
       if (!exp || !a || (a.rows.length === 0 && a.refRows.length === 0)) return toast("No Vibrio data to export");
       const unit = exp.meta.concUnit || "mg/L";
-      const headers = ["Group", "Concentration", "Unit", "Zn_mL", "NaCl_mL", "Ratio_mL_per_mL", "Stock_mgL", "n", "Mean_I0", "f_kt", "Expected_Ict", "Mean_It", "Inhibition_Pct", "SD_Inhibition_Pct", "Toxic_Over_20Pct"];
+      const headers = ["Contact_Min", "Group", "Concentration", "Unit", "Zn_mL", "NaCl_mL", "Ratio_mL_per_mL", "Stock_mgL", "n", "Mean_I0", "f_kt", "Expected_Ict", "Mean_It", "Inhibition_Pct", "SD_Inhibition_Pct", "Toxic_Over_20Pct"];
       const sampleRows = a.rows.map((r) => [
+        state.vibrioContactMin,
         r.isControl ? "2% NaCl Control" : "Test Sample",
         r.concentration, unit, "", "", "", "", r.n,
         M.formatNum(r.meanI0, 2),
@@ -4368,6 +4443,7 @@
         r.toxic,
       ]);
       const refCsvRows = a.refRows.map((r) => [
+        state.vibrioContactMin,
         "ZnSO4·7H2O Reference",
         Number(r.concentration.toFixed(4)), "mg/L ZnSO4·7H2O",
         r.znMl ?? "", r.naclMl ?? "",

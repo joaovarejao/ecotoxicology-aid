@@ -874,12 +874,46 @@
     };
   }
 
+  function hasFiniteLum(v) {
+    return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  }
+
+  /**
+   * Expands unified Vibrio well entries ({ i0, i15, i30 }) and legacy
+   * single-timepoint entries ({ contactMin, it }) into per-contact-time rows.
+   */
+  function expandVibrioEntries(entries) {
+    const expanded = [];
+    for (const e of entries || []) {
+      if (!e) continue;
+      const has15 = hasFiniteLum(e.i15);
+      const has30 = hasFiniteLum(e.i30);
+      if (has15) {
+        expanded.push({ ...e, contactMin: 15, it: Number(e.i15) });
+      }
+      if (has30) {
+        expanded.push({ ...e, contactMin: 30, it: Number(e.i30) });
+      }
+      const legacyMin = Number(e.contactMin) || 30;
+      if (!has15 && !has30) {
+        if (hasFiniteLum(e.it)) {
+          expanded.push({ ...e, contactMin: legacyMin, it: Number(e.it) });
+        }
+      } else if (legacyMin !== 15 && legacyMin !== 30 && hasFiniteLum(e.it)) {
+        expanded.push({ ...e, contactMin: legacyMin, it: Number(e.it) });
+      }
+    }
+    return expanded;
+  }
+
   function analyzeVibrio(entries, options = {}) {
     const controlConc = Number.isFinite(Number(options.controlConc)) ? Number(options.controlConc) : 0;
     const contactMin = options.contactMin !== undefined && options.contactMin !== null ? Number(options.contactMin) : null;
     const targetPct = Number.isFinite(Number(options.targetPct)) ? Number(options.targetPct) : 50;
 
-    if (!entries || entries.length === 0) {
+    const expandedEntries = expandVibrioEntries(entries);
+
+    if (expandedEntries.length === 0) {
       return {
         rows: [],
         replicates: [],
@@ -900,8 +934,8 @@
       };
     }
 
-    const contactTimes = Array.from(new Set(entries.map((e) => Number(e.contactMin) || 30))).sort((a, b) => a - b);
-    const activeEntries = contactMin !== null ? entries.filter((e) => (Number(e.contactMin) || 30) === contactMin) : entries;
+    const contactTimes = Array.from(new Set(expandedEntries.map((e) => Number(e.contactMin) || 30))).sort((a, b) => a - b);
+    const activeEntries = contactMin !== null ? expandedEntries.filter((e) => (Number(e.contactMin) || 30) === contactMin) : expandedEntries;
 
     // Identify 2% NaCl controls for f_kt
     const ctrlEntries = activeEntries.filter((e) => e.sampleType === "control" || (e.sampleType !== "reference" && Number(e.concentration) === controlConc));
@@ -1096,6 +1130,7 @@
     analyzeDaphnia,
     computeVibrioRefStockMgL,
     computeVibrioRefConcMgL,
+    expandVibrioEntries,
     analyzeVibrio,
     formatNum,
     formatSci,

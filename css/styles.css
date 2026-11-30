@@ -84,6 +84,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* ---------- Top Navigation Bar ---------- */
 
 .topbar {
@@ -2062,6 +2066,21 @@ table.sci-table tbody tr.row-highlighted {
 .vibrio-ref-result {
   margin-top: 2px;
   padding: 7px 9px;
+}
+
+.vibrio-lum-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vibrio-lum-grid .form-field {
+  min-width: 0;
+}
+
+.vibrio-lum-grid .form-field label {
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* ---------- Entry Include/Ignore Toggle Switch ---------- */

@@ -603,143 +603,159 @@
     const activeVibrio = (exp.vibrioEntries || []).filter((e) => !e.ignored);
     if (activeVibrio.length > 0) {
       const vibView = views.vibrio || {};
-      const contactMin = vibrioContactMin || Number(activeVibrio[0]?.contactMin) || 30;
-      const analysis = M.analyzeVibrio(activeVibrio, {
-        controlConc: vibrioCtrl,
-        contactMin,
-        targetPct: vibView.targetPct ?? 50,
-      });
-      const hasSampleNonCtrl = analysis.rows.some((r) => !r.isControl);
-      const effectiveMode =
-        vibView.datasetMode === "reference" || vibView.datasetMode === "both"
-          ? vibView.datasetMode
-          : !hasSampleNonCtrl && analysis.refRows.length > 0
-          ? "reference"
-          : "sample";
-      const chartCards = [];
-      if (C && C.buildVibrioSpecs) {
-        const specs = C.buildVibrioSpecs(analysis, unit, true, {
-          highlightConcs: vibView.selectedConcs ? Array.from(vibView.selectedConcs) : [],
-          isolate: vibView.filterMode === "isolate",
-          logX: Boolean(vibView.logX),
-          showErrorBars: vibView.showErrorBars !== false,
-          datasetMode: effectiveMode,
-          style: vibView.style,
-          variableStyles,
-        });
-        const prefix = `${slugify(exp.name)}_vibrio`;
-        chartCards.push(
-          registerChart(specs.inhibition, `${prefix}_inhibition`, "vibrio", "vibrio-chart-inhibition"),
-          registerChart(specs.luminescence, `${prefix}_luminescence`, "vibrio", "vibrio-chart-luminescence")
-        );
-        if (effectiveMode === "sample" && analysis.refRows.length >= 2) {
-          const refSpecs = C.buildVibrioSpecs(analysis, unit, true, {
-            highlightConcs: [],
-            isolate: false,
-            logX: Boolean(vibView.logX),
-            showErrorBars: vibView.showErrorBars !== false,
-            datasetMode: "reference",
-            style: vibView.style,
-            variableStyles,
-          });
-          if (refSpecs.inhibition) {
-            chartCards.push(registerChart(refSpecs.inhibition, `${prefix}_znso4_ref_inhibition`, "vibrio", "vibrio-chart-inhibition"));
-          }
-        }
-      }
-
-      const rowsHtml = analysis.rows
-        .map(
-          (r) => `
-          <tr>
-            <td>${r.concentration} ${escapeHtml(unit)}${r.isControl ? " (2% NaCl Ctrl)" : ""}</td>
-            <td>${r.n}</td>
-            <td>${M.formatNum(r.meanI0, 1)}</td>
-            <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
-            <td>${M.formatNum(r.meanIt, 1)}</td>
-            <td class="${inhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
-            <td>${r.isControl ? "Control" : r.toxic ? "Toxic (>20%)" : "Non-toxic (≤20%)"}</td>
-          </tr>`
-        )
-        .join("");
-
-      const refRowsHtml = analysis.refRows
-        .map((r) => {
-          const ratioStr =
-            r.znMl !== null && r.naclMl !== null
-              ? ` · ${r.znMl}:${r.naclMl} mL (${r.znRatio !== null ? r.znRatio.toFixed(3) : "—"} mL/mL)`
-              : "";
-          return `
-          <tr>
-            <td>ZnSO₄·7H₂O Ref: ${M.formatNum(r.concentration, 3)} mg/L${ratioStr}</td>
-            <td>${r.n}</td>
-            <td>${M.formatNum(r.meanI0, 1)}</td>
-            <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
-            <td>${M.formatNum(r.meanIt, 1)}</td>
-            <td class="${inhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
-            <td>${r.toxic ? "Toxic (>20%)" : "Ref (≤20%)"}</td>
-          </tr>`;
-        })
-        .join("");
+      const expandedVibrio = M.expandVibrioEntries ? M.expandVibrioEntries(activeVibrio) : activeVibrio;
+      const contactTimes = Array.from(new Set(expandedVibrio.map((e) => Number(e.contactMin) || 30))).sort((a, b) => a - b);
+      const exportContacts = contactTimes.length > 0 ? contactTimes : [vibrioContactMin || 30];
 
       const rawVibRows = [...activeVibrio]
-        .sort((a, b) => Number(a.contactMin || 30) - Number(b.contactMin || 30) || Number(a.concentration) - Number(b.concentration))
+        .sort((a, b) => Number(a.concentration) - Number(b.concentration))
         .map((e) => {
           const isRef = e.sampleType === "reference";
           const concCell = isRef ? `${M.formatNum(Number(e.concentration), 3)} mg/L ZnSO₄·7H₂O` : `${e.concentration} ${escapeHtml(unit)}`;
+          const expRows = M.expandVibrioEntries ? M.expandVibrioEntries([e]) : [e];
+          const e15 = expRows.find((x) => x.contactMin === 15);
+          const e30 = expRows.find((x) => x.contactMin === 30);
+          const eOther = expRows.find((x) => x.contactMin !== 15 && x.contactMin !== 30);
+          const otherNote = eOther ? ` (${eOther.contactMin}m: ${M.formatNum(Number(eOther.it), 1)})` : "";
           return `
           <tr>
             <td>${escapeHtml(e.sampleType || "sample")}</td>
-            <td>${Number(e.contactMin || 30)} min</td>
             <td>${concCell}</td>
             <td>${M.formatNum(Number(e.i0), 1)}</td>
-            <td>${M.formatNum(Number(e.it), 1)}</td>
+            <td>${e15 ? M.formatNum(Number(e15.it), 1) : "—"}</td>
+            <td>${e30 ? M.formatNum(Number(e30.it), 1) : "—"}${escapeHtml(otherNote)}</td>
             <td>${escapeHtml(e.well || "—")}</td>
           </tr>`;
         })
         .join("");
 
-      const primaryUseRef = effectiveMode === "reference";
-      const primaryUnit = primaryUseRef ? "mg/L ZnSO₄·7H₂O" : unit;
-      const ec50 = formatIc50(primaryUseRef ? analysis.refEc50 : analysis.ec50, primaryUnit, 50);
-      const ec20 = formatIc50(primaryUseRef ? analysis.refEc20 : analysis.ec20, primaryUnit, 20);
-      const refEc50Txt = analysis.refEc50 && analysis.refEc50.status === "interpolated" ? `Ref EC50: ${analysis.refEc50.value.toFixed(2)} mg/L ZnSO₄·7H₂O` : "Highest conc. ≤20% inh.";
-      const lidVal = primaryUseRef ? analysis.refLid : analysis.lid;
-      sections.push(`
-        <details class="section-cloze" open>
-          <summary>
-            <span class="section-title-text">Vibrio fischeri Bioluminescence Inhibition (DIN EN ISO 11348-2)</span>
-            <span class="cloze-meta">${activeVibrio.length} readings &middot; ${contactMin} min</span>
-          </summary>
-          <div class="section-body">
-            <div class="kpi-grid">
-              <div class="kpi"><div class="kpi-label">Correction Factor f_kt</div><div class="kpi-val accent">${analysis.fkt !== null ? analysis.fkt.toFixed(4) : "—"}</div><div class="kpi-sub">${analysis.fktValid === null ? "Control missing" : analysis.fktValid ? "Valid (0.6–1.8)" : "Out of range (0.6–1.8)"}</div></div>
-              <div class="kpi"><div class="kpi-label">${primaryUseRef ? "Ref EC20" : "Est. EC20 (Toxic)"}</div><div class="kpi-val">${escapeHtml(ec20.val)}</div><div class="kpi-sub">${escapeHtml(ec20.sub)}</div></div>
-              <div class="kpi"><div class="kpi-label">${primaryUseRef ? "Ref EC50" : "Est. EC50"}</div><div class="kpi-val danger">${escapeHtml(ec50.val)}</div><div class="kpi-sub">${escapeHtml(ec50.sub)}</div></div>
-              <div class="kpi"><div class="kpi-label">LID / G_L &amp; Ref</div><div class="kpi-val">${lidVal !== null ? `${M.formatNum(Number(lidVal), 3)} ${escapeHtml(primaryUnit)}` : "—"}</div><div class="kpi-sub">${escapeHtml(refEc50Txt)}</div></div>
+      exportContacts.forEach((contactMin, idx) => {
+        const analysis = M.analyzeVibrio(activeVibrio, {
+          controlConc: vibrioCtrl,
+          contactMin,
+          targetPct: vibView.targetPct ?? 50,
+        });
+        const hasSampleNonCtrl = analysis.rows.some((r) => !r.isControl);
+        const effectiveMode =
+          vibView.datasetMode === "reference" || vibView.datasetMode === "both"
+            ? vibView.datasetMode
+            : !hasSampleNonCtrl && analysis.refRows.length > 0
+            ? "reference"
+            : "sample";
+        const chartCards = [];
+        if (C && C.buildVibrioSpecs) {
+          const specs = C.buildVibrioSpecs(analysis, unit, true, {
+            highlightConcs: vibView.selectedConcs ? Array.from(vibView.selectedConcs) : [],
+            isolate: vibView.filterMode === "isolate",
+            logX: Boolean(vibView.logX),
+            showErrorBars: vibView.showErrorBars !== false,
+            datasetMode: effectiveMode,
+            style: vibView.style,
+            variableStyles,
+          });
+          const prefix = `${slugify(exp.name)}_vibrio_${contactMin}min`;
+          chartCards.push(
+            registerChart(specs.inhibition, `${prefix}_inhibition`, "vibrio", "vibrio-chart-inhibition"),
+            registerChart(specs.luminescence, `${prefix}_luminescence`, "vibrio", "vibrio-chart-luminescence")
+          );
+          if (effectiveMode === "sample" && analysis.refRows.length >= 2) {
+            const refSpecs = C.buildVibrioSpecs(analysis, unit, true, {
+              highlightConcs: [],
+              isolate: false,
+              logX: Boolean(vibView.logX),
+              showErrorBars: vibView.showErrorBars !== false,
+              datasetMode: "reference",
+              style: vibView.style,
+              variableStyles,
+            });
+            if (refSpecs.inhibition) {
+              chartCards.push(registerChart(refSpecs.inhibition, `${prefix}_znso4_ref_inhibition`, "vibrio", "vibrio-chart-inhibition"));
+            }
+          }
+        }
+
+        const rowsHtml = analysis.rows
+          .map(
+            (r) => `
+            <tr>
+              <td>${r.concentration} ${escapeHtml(unit)}${r.isControl ? " (2% NaCl Ctrl)" : ""}</td>
+              <td>${r.n}</td>
+              <td>${M.formatNum(r.meanI0, 1)}</td>
+              <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
+              <td>${M.formatNum(r.meanIt, 1)}</td>
+              <td class="${inhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
+              <td>${r.isControl ? "Control" : r.toxic ? "Toxic (>20%)" : "Non-toxic (≤20%)"}</td>
+            </tr>`
+          )
+          .join("");
+
+        const refRowsHtml = analysis.refRows
+          .map((r) => {
+            const ratioStr =
+              r.znMl !== null && r.naclMl !== null
+                ? ` · ${r.znMl}:${r.naclMl} mL (${r.znRatio !== null ? r.znRatio.toFixed(3) : "—"} mL/mL)`
+                : "";
+            return `
+            <tr>
+              <td>ZnSO₄·7H₂O Ref: ${M.formatNum(r.concentration, 3)} mg/L${ratioStr}</td>
+              <td>${r.n}</td>
+              <td>${M.formatNum(r.meanI0, 1)}</td>
+              <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
+              <td>${M.formatNum(r.meanIt, 1)}</td>
+              <td class="${inhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
+              <td>${r.toxic ? "Toxic (>20%)" : "Ref (≤20%)"}</td>
+            </tr>`;
+          })
+          .join("");
+
+        const rawCloze = idx === 0
+          ? `
+              <details class="data-cloze">
+                <summary>Raw Luminescence Readings (${activeVibrio.length} entries)</summary>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Type</th><th>Concentration</th><th>I&sub0;</th><th>15 min (I<sub>15</sub>)</th><th>30 min (I<sub>30</sub>)</th><th>Well / Rep</th></tr></thead>
+                    <tbody>${rawVibRows}</tbody>
+                  </table>
+                </div>
+              </details>`
+          : "";
+
+        const primaryUseRef = effectiveMode === "reference";
+        const primaryUnit = primaryUseRef ? "mg/L ZnSO₄·7H₂O" : unit;
+        const ec50 = formatIc50(primaryUseRef ? analysis.refEc50 : analysis.ec50, primaryUnit, 50);
+        const ec20 = formatIc50(primaryUseRef ? analysis.refEc20 : analysis.ec20, primaryUnit, 20);
+        const refEc50Txt = analysis.refEc50 && analysis.refEc50.status === "interpolated" ? `Ref EC50: ${analysis.refEc50.value.toFixed(2)} mg/L ZnSO₄·7H₂O` : "Highest conc. ≤20% inh.";
+        const lidVal = primaryUseRef ? analysis.refLid : analysis.lid;
+        const isOpen = vibrioContactMin ? contactMin === vibrioContactMin || exportContacts.length === 1 : idx === exportContacts.length - 1;
+        sections.push(`
+          <details class="section-cloze" ${isOpen ? "open" : ""}>
+            <summary>
+              <span class="section-title-text">Vibrio fischeri Bioluminescence Inhibition (${contactMin} min · DIN EN ISO 11348-2)</span>
+              <span class="cloze-meta">${analysis.replicates.length} measurements &middot; ${contactMin} min</span>
+            </summary>
+            <div class="section-body">
+              <div class="kpi-grid">
+                <div class="kpi"><div class="kpi-label">Correction Factor f_kt</div><div class="kpi-val accent">${analysis.fkt !== null ? analysis.fkt.toFixed(4) : "—"}</div><div class="kpi-sub">${analysis.fktValid === null ? "Control missing" : analysis.fktValid ? "Valid (0.6–1.8)" : "Out of range (0.6–1.8)"}</div></div>
+                <div class="kpi"><div class="kpi-label">${primaryUseRef ? "Ref EC20" : "Est. EC20 (Toxic)"}</div><div class="kpi-val">${escapeHtml(ec20.val)}</div><div class="kpi-sub">${escapeHtml(ec20.sub)}</div></div>
+                <div class="kpi"><div class="kpi-label">${primaryUseRef ? "Ref EC50" : "Est. EC50"}</div><div class="kpi-val danger">${escapeHtml(ec50.val)}</div><div class="kpi-sub">${escapeHtml(ec50.sub)}</div></div>
+                <div class="kpi"><div class="kpi-label">LID / G_L &amp; Ref</div><div class="kpi-val">${lidVal !== null ? `${M.formatNum(Number(lidVal), 3)} ${escapeHtml(primaryUnit)}` : "—"}</div><div class="kpi-sub">${escapeHtml(refEc50Txt)}</div></div>
+              </div>
+              ${renderInteractiveChartsGrid(chartCards)}
+              <details class="data-cloze" open>
+                <summary>Bioluminescence Summary Table (${contactMin} min · ${analysis.rows.length + analysis.refRows.length} groups)</summary>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Concentration</th><th>n</th><th>Mean I&sub0;</th><th>Expected I<sub>ct</sub></th><th>Measured I<sub>${contactMin}</sub></th><th>Inhibition (%)</th><th>Status</th></tr></thead>
+                    <tbody>${rowsHtml}${refRowsHtml}</tbody>
+                  </table>
+                </div>
+              </details>
+              ${rawCloze}
             </div>
-            ${renderInteractiveChartsGrid(chartCards)}
-            <details class="data-cloze" open>
-              <summary>Bioluminescence Summary Table (${analysis.rows.length + analysis.refRows.length} groups)</summary>
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>Concentration</th><th>n</th><th>Mean I&sub0;</th><th>Expected I<sub>ct</sub></th><th>Measured I<sub>t</sub></th><th>Inhibition (%)</th><th>Status</th></tr></thead>
-                  <tbody>${rowsHtml}${refRowsHtml}</tbody>
-                </table>
-              </div>
-            </details>
-            <details class="data-cloze">
-              <summary>Raw Luminescence Readings (${activeVibrio.length} entries)</summary>
-              <div class="table-wrap">
-                <table>
-                  <thead><tr><th>Type</th><th>Contact</th><th>Concentration</th><th>I&sub0;</th><th>I<sub>t</sub></th><th>Well / Rep</th></tr></thead>
-                  <tbody>${rawVibRows}</tbody>
-                </table>
-              </div>
-            </details>
-          </div>
-        </details>
-      `);
+          </details>
+        `);
+      });
     }
 
     // ---------------- 4. DILUTION SERIES SECTION ----------------

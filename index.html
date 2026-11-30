@@ -764,6 +764,7 @@
           </div>
           <form id="vibrio-form" autocomplete="off">
             <input type="hidden" id="vibrio-edit-id" value="" />
+            <input type="hidden" id="vibrio-legacy-contact" value="" />
             <div class="form-grid">
               <div class="form-field">
                 <label for="vibrio-type">Sample Type</label>
@@ -774,14 +775,10 @@
                 </select>
               </div>
               <div class="form-field">
-                <label for="vibrio-contact">Contact Time (min)</label>
-                <select id="vibrio-contact" class="input input-mono">
-                  <option value="30" selected>30 min (I₃₀)</option>
-                  <option value="15">15 min (I₁₅)</option>
-                  <option value="5">5 min (I₅)</option>
-                </select>
+                <label for="vibrio-well">Well / Rep <span class="form-hint">optional</span></label>
+                <input type="text" id="vibrio-well" class="input" placeholder="e.g. A1, Rep 1" />
               </div>
-              <div class="form-field" id="vibrio-conc-field">
+              <div class="form-field full" id="vibrio-conc-field">
                 <label for="vibrio-conc">Conc. / Dilution (<span class="unit-label">g/mL</span>)</label>
                 <input type="number" step="any" id="vibrio-conc" class="input input-mono" placeholder="0 = Control" required />
               </div>
@@ -831,17 +828,26 @@
                   <strong id="vibrio-ref-conc-preview">219.80 mg/L ZnSO₄·7H₂O</strong>
                 </div>
               </div>
-              <div class="form-field">
-                <label for="vibrio-well">Well / Rep <span class="form-hint">optional</span></label>
-                <input type="text" id="vibrio-well" class="input" placeholder="e.g. A1, Rep 1" />
+              <div class="form-field full">
+                <div class="vibrio-lum-grid">
+                  <div class="form-field">
+                    <label for="vibrio-i0">Initial (I₀)</label>
+                    <input type="number" step="any" min="0.0001" id="vibrio-i0" class="input input-mono" placeholder="e.g. 582360" required />
+                  </div>
+                  <div class="form-field">
+                    <label for="vibrio-i15">15 min (I₁₅)</label>
+                    <input type="number" step="any" min="0" id="vibrio-i15" class="input input-mono" placeholder="e.g. 176965" />
+                  </div>
+                  <div class="form-field">
+                    <label for="vibrio-i30">30 min (I₃₀)</label>
+                    <input type="number" step="any" min="0" id="vibrio-i30" class="input input-mono" placeholder="e.g. 162400" />
+                  </div>
+                </div>
+                <span class="form-hint">Enter I₀ plus I₁₅ and/or I₃₀ for immediate 15 &amp; 30 min evaluation.</span>
               </div>
-              <div class="form-field">
-                <label for="vibrio-i0">Initial Luminescence (I₀)</label>
-                <input type="number" step="any" min="0.0001" id="vibrio-i0" class="input input-mono" placeholder="e.g. 42500" required />
-              </div>
-              <div class="form-field">
-                <label for="vibrio-it">Final Luminescence (Iₜ)</label>
-                <input type="number" step="any" min="0" id="vibrio-it" class="input input-mono" placeholder="e.g. 28100" required />
+              <div class="form-field full" id="vibrio-legacy-it-wrap" hidden>
+                <label for="vibrio-legacy-it">Other Contact (<span id="vibrio-legacy-contact-label">5 min</span> Iₜ)</label>
+                <input type="number" step="any" min="0" id="vibrio-legacy-it" class="input input-mono" placeholder="Optional" />
               </div>
             </div>
             <div class="form-actions">
