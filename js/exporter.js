@@ -603,6 +603,12 @@
     const activeVibrio = (exp.vibrioEntries || []).filter((e) => !e.ignored);
     if (activeVibrio.length > 0) {
       const vibView = views.vibrio || {};
+      const nonCtrlSamples = activeVibrio.filter((e) => e.sampleType !== "reference" && e.sampleType !== "control");
+      const vibUnit =
+        nonCtrlSamples.some((e) => e.concUnit !== "mg/L ZnSO₄·7H₂O" && !Number.isFinite(Number(e.znMl))) &&
+        !nonCtrlSamples.some((e) => Number.isFinite(Number(e.znMl)))
+          ? unit
+          : "mg/L ZnSO₄·7H₂O";
       const expandedVibrio = M.expandVibrioEntries ? M.expandVibrioEntries(activeVibrio) : activeVibrio;
       const contactTimes = Array.from(new Set(expandedVibrio.map((e) => Number(e.contactMin) || 30))).sort((a, b) => a - b);
       const exportContacts = contactTimes.length > 0 ? contactTimes : [vibrioContactMin || 30];
@@ -611,7 +617,16 @@
         .sort((a, b) => Number(a.concentration) - Number(b.concentration))
         .map((e) => {
           const isRef = e.sampleType === "reference";
-          const concCell = isRef ? `${M.formatNum(Number(e.concentration), 3)} mg/L ZnSO₄·7H₂O` : `${e.concentration} ${escapeHtml(unit)}`;
+          const eUnit = e.concUnit || (Number.isFinite(Number(e.znMl)) ? "mg/L ZnSO₄·7H₂O" : vibUnit);
+          const tot = Number.isFinite(Number(e.totalMl))
+            ? Number(e.totalMl)
+            : Number.isFinite(Number(e.znMl)) && Number.isFinite(Number(e.naclMl))
+            ? Number(e.znMl) + Number(e.naclMl)
+            : null;
+          const dilNote = Number.isFinite(Number(e.znMl)) && tot !== null ? ` (${e.znMl} in ${Number(tot.toFixed(4))} mL)` : "";
+          const concCell = isRef
+            ? `${M.formatNum(Number(e.concentration), 3)} mg/L ZnSO₄·7H₂O${escapeHtml(dilNote)}`
+            : `${M.formatNum(Number(e.concentration), Number.isFinite(Number(e.znMl)) ? 3 : 4)} ${escapeHtml(eUnit)}${escapeHtml(dilNote)}`;
           const expRows = M.expandVibrioEntries ? M.expandVibrioEntries([e]) : [e];
           const e15 = expRows.find((x) => x.contactMin === 15);
           const e30 = expRows.find((x) => x.contactMin === 30);
@@ -644,7 +659,7 @@
             : "sample";
         const chartCards = [];
         if (C && C.buildVibrioSpecs) {
-          const specs = C.buildVibrioSpecs(analysis, unit, true, {
+          const specs = C.buildVibrioSpecs(analysis, vibUnit, true, {
             highlightConcs: vibView.selectedConcs ? Array.from(vibView.selectedConcs) : [],
             isolate: vibView.filterMode === "isolate",
             logX: Boolean(vibView.logX),
@@ -659,7 +674,7 @@
             registerChart(specs.luminescence, `${prefix}_luminescence`, "vibrio", "vibrio-chart-luminescence")
           );
           if (effectiveMode === "sample" && analysis.refRows.length >= 2) {
-            const refSpecs = C.buildVibrioSpecs(analysis, unit, true, {
+            const refSpecs = C.buildVibrioSpecs(analysis, vibUnit, true, {
               highlightConcs: [],
               isolate: false,
               logX: Boolean(vibView.logX),
@@ -675,25 +690,30 @@
         }
 
         const rowsHtml = analysis.rows
-          .map(
-            (r) => `
+          .map((r) => {
+            const ratioStr =
+              r.znMl !== null && r.totalMl !== null
+                ? ` · ${r.znMl} in ${Number(r.totalMl.toFixed(4))} mL (${r.znRatio !== null ? r.znRatio.toFixed(4) : "—"} mL/mL)`
+                : "";
+            const rUnit = r.concUnit || vibUnit;
+            return `
             <tr>
-              <td>${r.concentration} ${escapeHtml(unit)}${r.isControl ? " (2% NaCl Ctrl)" : ""}</td>
+              <td>${M.formatNum(Number(r.concentration), r.znMl !== null ? 3 : 4)} ${escapeHtml(rUnit)}${escapeHtml(ratioStr)}${r.isControl ? " (2% NaCl Ctrl)" : ""}</td>
               <td>${r.n}</td>
               <td>${M.formatNum(r.meanI0, 1)}</td>
               <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
               <td>${M.formatNum(r.meanIt, 1)}</td>
               <td class="${inhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
               <td>${r.isControl ? "Control" : r.toxic ? "Toxic (>20%)" : "Non-toxic (≤20%)"}</td>
-            </tr>`
-          )
+            </tr>`;
+          })
           .join("");
 
         const refRowsHtml = analysis.refRows
           .map((r) => {
             const ratioStr =
-              r.znMl !== null && r.naclMl !== null
-                ? ` · ${r.znMl}:${r.naclMl} mL (${r.znRatio !== null ? r.znRatio.toFixed(3) : "—"} mL/mL)`
+              r.znMl !== null && r.totalMl !== null
+                ? ` · ${r.znMl} in ${Number(r.totalMl.toFixed(4))} mL (${r.znRatio !== null ? r.znRatio.toFixed(4) : "—"} mL/mL)`
                 : "";
             return `
             <tr>
@@ -722,7 +742,7 @@
           : "";
 
         const primaryUseRef = effectiveMode === "reference";
-        const primaryUnit = primaryUseRef ? "mg/L ZnSO₄·7H₂O" : unit;
+        const primaryUnit = primaryUseRef ? "mg/L ZnSO₄·7H₂O" : vibUnit;
         const ec50 = formatIc50(primaryUseRef ? analysis.refEc50 : analysis.ec50, primaryUnit, 50);
         const ec20 = formatIc50(primaryUseRef ? analysis.refEc20 : analysis.ec20, primaryUnit, 20);
         const refEc50Txt = analysis.refEc50 && analysis.refEc50.status === "interpolated" ? `Ref EC50: ${analysis.refEc50.value.toFixed(2)} mg/L ZnSO₄·7H₂O` : "Highest conc. ≤20% inh.";

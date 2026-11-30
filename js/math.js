@@ -857,21 +857,38 @@
     return 219.8;
   }
 
-  function computeVibrioRefConcMgL(stockMgL, znMl, naclMl) {
+  function computeVibrioTotalDilution(stockMgL, znMl, totalMl) {
     const stock = Number(stockMgL);
     const vZn = Number(znMl);
-    const vNacl = Number(naclMl);
-    if (!Number.isFinite(stock) || stock <= 0 || !Number.isFinite(vZn) || vZn < 0 || !Number.isFinite(vNacl) || vNacl < 0) {
+    const vTotal = Number(totalMl);
+    if (
+      !Number.isFinite(stock) ||
+      stock <= 0 ||
+      !Number.isFinite(vZn) ||
+      vZn < 0 ||
+      !Number.isFinite(vTotal) ||
+      vTotal <= 0 ||
+      vZn > vTotal + 1e-12
+    ) {
       return null;
     }
-    const totalMl = vZn + vNacl;
-    if (totalMl <= 0) return null;
-    const ratio = vZn / totalMl;
+    const clampedZn = Math.min(vZn, vTotal);
+    const vNacl = Math.max(0, Number((vTotal - clampedZn).toFixed(6)));
+    const ratio = clampedZn / vTotal;
     return {
-      totalMl,
+      znMl: clampedZn,
+      naclMl: vNacl,
+      totalMl: vTotal,
       ratio,
       concMgL: stock * ratio,
     };
+  }
+
+  function computeVibrioRefConcMgL(stockMgL, znMl, naclMl) {
+    const vZn = Number(znMl);
+    const vNacl = Number(naclMl);
+    if (!Number.isFinite(vZn) || vZn < 0 || !Number.isFinite(vNacl) || vNacl < 0) return null;
+    return computeVibrioTotalDilution(stockMgL, vZn, vZn + vNacl);
   }
 
   function hasFiniteLum(v) {
@@ -996,6 +1013,21 @@
         const meanInh = inhs.length > 0 ? mean(inhs) : null;
         const sdInh = inhs.length > 1 ? sampleStd(inhs) : 0;
         const isControl = grp.some((x) => x.isControl);
+        const sampleWithRatio = grp.find(
+          (x) => Number.isFinite(Number(x.znMl)) && (Number.isFinite(Number(x.totalMl)) || Number.isFinite(Number(x.naclMl)))
+        );
+        const tot = sampleWithRatio
+          ? Number.isFinite(Number(sampleWithRatio.totalMl))
+            ? Number(sampleWithRatio.totalMl)
+            : Number(sampleWithRatio.znMl) + Number(sampleWithRatio.naclMl)
+          : null;
+        const nacl = sampleWithRatio
+          ? Number.isFinite(Number(sampleWithRatio.naclMl))
+            ? Number(sampleWithRatio.naclMl)
+            : tot !== null
+            ? Math.max(0, Number((tot - Number(sampleWithRatio.znMl)).toFixed(6)))
+            : null
+          : null;
         return {
           concentration: conc,
           isControl,
@@ -1006,6 +1038,12 @@
           inhibition: meanInh,
           sdInhibition: sdInh,
           toxic: !isControl && meanInh !== null && meanInh > 20,
+          concUnit: sampleWithRatio?.concUnit || null,
+          znMl: sampleWithRatio ? Number(sampleWithRatio.znMl) : null,
+          naclMl: nacl,
+          totalMl: tot,
+          znRatio: sampleWithRatio && Number.isFinite(Number(sampleWithRatio.znRatio)) ? Number(sampleWithRatio.znRatio) : null,
+          stockMgL: sampleWithRatio && Number.isFinite(Number(sampleWithRatio.stockMgL)) ? Number(sampleWithRatio.stockMgL) : null,
         };
       });
 
@@ -1027,7 +1065,21 @@
         const inhs = grp.map((x) => x.inhibition).filter((v) => v !== null && Number.isFinite(v));
         const meanInh = inhs.length > 0 ? mean(inhs) : null;
         const sdInh = inhs.length > 1 ? sampleStd(inhs) : 0;
-        const sampleWithRatio = grp.find((x) => Number.isFinite(Number(x.znMl)) && Number.isFinite(Number(x.naclMl)));
+        const sampleWithRatio = grp.find(
+          (x) => Number.isFinite(Number(x.znMl)) && (Number.isFinite(Number(x.totalMl)) || Number.isFinite(Number(x.naclMl)))
+        );
+        const tot = sampleWithRatio
+          ? Number.isFinite(Number(sampleWithRatio.totalMl))
+            ? Number(sampleWithRatio.totalMl)
+            : Number(sampleWithRatio.znMl) + Number(sampleWithRatio.naclMl)
+          : null;
+        const nacl = sampleWithRatio
+          ? Number.isFinite(Number(sampleWithRatio.naclMl))
+            ? Number(sampleWithRatio.naclMl)
+            : tot !== null
+            ? Math.max(0, Number((tot - Number(sampleWithRatio.znMl)).toFixed(6)))
+            : null
+          : null;
         return {
           concentration: conc,
           isControl: false,
@@ -1040,7 +1092,8 @@
           sdInhibition: sdInh,
           toxic: meanInh !== null && meanInh > 20,
           znMl: sampleWithRatio ? Number(sampleWithRatio.znMl) : null,
-          naclMl: sampleWithRatio ? Number(sampleWithRatio.naclMl) : null,
+          naclMl: nacl,
+          totalMl: tot,
           znRatio: sampleWithRatio && Number.isFinite(Number(sampleWithRatio.znRatio)) ? Number(sampleWithRatio.znRatio) : null,
           stockMgL: sampleWithRatio && Number.isFinite(Number(sampleWithRatio.stockMgL)) ? Number(sampleWithRatio.stockMgL) : null,
         };
@@ -1129,6 +1182,7 @@
     probitToProb,
     analyzeDaphnia,
     computeVibrioRefStockMgL,
+    computeVibrioTotalDilution,
     computeVibrioRefConcMgL,
     expandVibrioEntries,
     analyzeVibrio,
