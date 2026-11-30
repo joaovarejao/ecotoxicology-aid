@@ -609,6 +609,13 @@
         contactMin,
         targetPct: vibView.targetPct ?? 50,
       });
+      const hasSampleNonCtrl = analysis.rows.some((r) => !r.isControl);
+      const effectiveMode =
+        vibView.datasetMode === "reference" || vibView.datasetMode === "both"
+          ? vibView.datasetMode
+          : !hasSampleNonCtrl && analysis.refRows.length > 0
+          ? "reference"
+          : "sample";
       const chartCards = [];
       if (C && C.buildVibrioSpecs) {
         const specs = C.buildVibrioSpecs(analysis, unit, true, {
@@ -616,6 +623,7 @@
           isolate: vibView.filterMode === "isolate",
           logX: Boolean(vibView.logX),
           showErrorBars: vibView.showErrorBars !== false,
+          datasetMode: effectiveMode,
           style: vibView.style,
           variableStyles,
         });
@@ -624,6 +632,20 @@
           registerChart(specs.inhibition, `${prefix}_inhibition`, "vibrio", "vibrio-chart-inhibition"),
           registerChart(specs.luminescence, `${prefix}_luminescence`, "vibrio", "vibrio-chart-luminescence")
         );
+        if (effectiveMode === "sample" && analysis.refRows.length >= 2) {
+          const refSpecs = C.buildVibrioSpecs(analysis, unit, true, {
+            highlightConcs: [],
+            isolate: false,
+            logX: Boolean(vibView.logX),
+            showErrorBars: vibView.showErrorBars !== false,
+            datasetMode: "reference",
+            style: vibView.style,
+            variableStyles,
+          });
+          if (refSpecs.inhibition) {
+            chartCards.push(registerChart(refSpecs.inhibition, `${prefix}_znso4_ref_inhibition`, "vibrio", "vibrio-chart-inhibition"));
+          }
+        }
       }
 
       const rowsHtml = analysis.rows
@@ -641,23 +663,48 @@
         )
         .join("");
 
+      const refRowsHtml = analysis.refRows
+        .map((r) => {
+          const ratioStr =
+            r.znMl !== null && r.naclMl !== null
+              ? ` · ${r.znMl}:${r.naclMl} mL (${r.znRatio !== null ? r.znRatio.toFixed(3) : "—"} mL/mL)`
+              : "";
+          return `
+          <tr>
+            <td>ZnSO₄·7H₂O Ref: ${M.formatNum(r.concentration, 3)} mg/L${ratioStr}</td>
+            <td>${r.n}</td>
+            <td>${M.formatNum(r.meanI0, 1)}</td>
+            <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
+            <td>${M.formatNum(r.meanIt, 1)}</td>
+            <td class="${inhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
+            <td>${r.toxic ? "Toxic (>20%)" : "Ref (≤20%)"}</td>
+          </tr>`;
+        })
+        .join("");
+
       const rawVibRows = [...activeVibrio]
         .sort((a, b) => Number(a.contactMin || 30) - Number(b.contactMin || 30) || Number(a.concentration) - Number(b.concentration))
-        .map(
-          (e) => `
+        .map((e) => {
+          const isRef = e.sampleType === "reference";
+          const concCell = isRef ? `${M.formatNum(Number(e.concentration), 3)} mg/L ZnSO₄·7H₂O` : `${e.concentration} ${escapeHtml(unit)}`;
+          return `
           <tr>
             <td>${escapeHtml(e.sampleType || "sample")}</td>
             <td>${Number(e.contactMin || 30)} min</td>
-            <td>${e.concentration} ${escapeHtml(unit)}</td>
+            <td>${concCell}</td>
             <td>${M.formatNum(Number(e.i0), 1)}</td>
             <td>${M.formatNum(Number(e.it), 1)}</td>
             <td>${escapeHtml(e.well || "—")}</td>
-          </tr>`
-        )
+          </tr>`;
+        })
         .join("");
 
-      const ec50 = formatIc50(analysis.ec50, unit, 50);
-      const ec20 = formatIc50(analysis.ec20, unit, 20);
+      const primaryUseRef = effectiveMode === "reference";
+      const primaryUnit = primaryUseRef ? "mg/L ZnSO₄·7H₂O" : unit;
+      const ec50 = formatIc50(primaryUseRef ? analysis.refEc50 : analysis.ec50, primaryUnit, 50);
+      const ec20 = formatIc50(primaryUseRef ? analysis.refEc20 : analysis.ec20, primaryUnit, 20);
+      const refEc50Txt = analysis.refEc50 && analysis.refEc50.status === "interpolated" ? `Ref EC50: ${analysis.refEc50.value.toFixed(2)} mg/L ZnSO₄·7H₂O` : "Highest conc. ≤20% inh.";
+      const lidVal = primaryUseRef ? analysis.refLid : analysis.lid;
       sections.push(`
         <details class="section-cloze" open>
           <summary>
@@ -667,17 +714,17 @@
           <div class="section-body">
             <div class="kpi-grid">
               <div class="kpi"><div class="kpi-label">Correction Factor f_kt</div><div class="kpi-val accent">${analysis.fkt !== null ? analysis.fkt.toFixed(4) : "—"}</div><div class="kpi-sub">${analysis.fktValid === null ? "Control missing" : analysis.fktValid ? "Valid (0.6–1.8)" : "Out of range (0.6–1.8)"}</div></div>
-              <div class="kpi"><div class="kpi-label">Est. EC20 (Toxic)</div><div class="kpi-val">${escapeHtml(ec20.val)}</div><div class="kpi-sub">${escapeHtml(ec20.sub)}</div></div>
-              <div class="kpi"><div class="kpi-label">Est. EC50</div><div class="kpi-val danger">${escapeHtml(ec50.val)}</div><div class="kpi-sub">${escapeHtml(ec50.sub)}</div></div>
-              <div class="kpi"><div class="kpi-label">LID / G_L</div><div class="kpi-val">${analysis.lid !== null ? `${analysis.lid} ${escapeHtml(unit)}` : "—"}</div><div class="kpi-sub">Highest conc. ≤20% inh.</div></div>
+              <div class="kpi"><div class="kpi-label">${primaryUseRef ? "Ref EC20" : "Est. EC20 (Toxic)"}</div><div class="kpi-val">${escapeHtml(ec20.val)}</div><div class="kpi-sub">${escapeHtml(ec20.sub)}</div></div>
+              <div class="kpi"><div class="kpi-label">${primaryUseRef ? "Ref EC50" : "Est. EC50"}</div><div class="kpi-val danger">${escapeHtml(ec50.val)}</div><div class="kpi-sub">${escapeHtml(ec50.sub)}</div></div>
+              <div class="kpi"><div class="kpi-label">LID / G_L &amp; Ref</div><div class="kpi-val">${lidVal !== null ? `${M.formatNum(Number(lidVal), 3)} ${escapeHtml(primaryUnit)}` : "—"}</div><div class="kpi-sub">${escapeHtml(refEc50Txt)}</div></div>
             </div>
             ${renderInteractiveChartsGrid(chartCards)}
             <details class="data-cloze" open>
-              <summary>Bioluminescence Summary Table (${analysis.rows.length} groups)</summary>
+              <summary>Bioluminescence Summary Table (${analysis.rows.length + analysis.refRows.length} groups)</summary>
               <div class="table-wrap">
                 <table>
                   <thead><tr><th>Concentration</th><th>n</th><th>Mean I&sub0;</th><th>Expected I<sub>ct</sub></th><th>Measured I<sub>t</sub></th><th>Inhibition (%)</th><th>Status</th></tr></thead>
-                  <tbody>${rowsHtml}</tbody>
+                  <tbody>${rowsHtml}${refRowsHtml}</tbody>
                 </table>
               </div>
             </details>

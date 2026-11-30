@@ -18,6 +18,15 @@
     return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  function normalizeVibrioRefConfig(cfg) {
+    const c = cfg && typeof cfg === "object" ? cfg : {};
+    const inputMode = c.inputMode === "direct" ? "direct" : "einwaage";
+    const massMg = Number.isFinite(Number(c.massMg)) && Number(c.massMg) > 0 ? Number(c.massMg) : 21.98;
+    const volMl = Number.isFinite(Number(c.volMl)) && Number(c.volMl) > 0 ? Number(c.volMl) : 100;
+    const directMgL = Number.isFinite(Number(c.directMgL)) && Number(c.directMgL) > 0 ? Number(c.directMgL) : 219.8;
+    return { inputMode, massMg, volMl, directMgL };
+  }
+
   function createEmptyWorkspace() {
     return {
       version: 2,
@@ -53,6 +62,7 @@
       lemnaEntries: [],
       daphniaEntries: [],
       vibrioEntries: [],
+      vibrioRefConfig: normalizeVibrioRefConfig(),
       dilutions: [],
       notes: "",
       chartSettings: {
@@ -80,6 +90,7 @@
       lemnaEntries: Array.isArray(exp.lemnaEntries) ? exp.lemnaEntries : [],
       daphniaEntries: Array.isArray(exp.daphniaEntries) ? exp.daphniaEntries : [],
       vibrioEntries: Array.isArray(exp.vibrioEntries) ? exp.vibrioEntries : [],
+      vibrioRefConfig: normalizeVibrioRefConfig(exp.vibrioRefConfig),
       dilutions: Array.isArray(exp.dilutions) ? exp.dilutions : [],
       notes: typeof exp.notes === "string" ? exp.notes : "",
       chartSettings: {
@@ -401,6 +412,7 @@
   Ecotox.Storage = {
     SAVE_FORMAT,
     uid,
+    normalizeVibrioRefConfig,
     createEmptyWorkspace,
     createBlankExperiment,
     normalizeExperiment,

@@ -1495,8 +1495,15 @@
    */
   function buildVibrioSpecs(analysis, concUnit, forceLight = false, viewOptions = {}) {
     const t = getThemeTokens(forceLight);
-    const { rows, ec20, ec50, targetPct, ecTarget } = analysis;
-    if (!rows || rows.length === 0) return {};
+    const { rows = [], refRows = [], targetPct = 50, ecTarget = null, refEcTarget = null } = analysis || {};
+    const mode = viewOptions.datasetMode === "reference" || viewOptions.datasetMode === "both" ? viewOptions.datasetMode : "sample";
+
+    const primaryRows = mode === "reference" ? refRows : rows;
+    const primaryUnit = mode === "reference" ? "mg/L ZnSO₄·7H₂O" : concUnit;
+    const primaryEcTarget = mode === "reference" ? refEcTarget : ecTarget;
+    const hasOverlayRef = mode === "both" && refRows.length > 0;
+
+    if ((!primaryRows || primaryRows.length === 0) && (!hasOverlayRef || refRows.length === 0)) return {};
 
     const view = {
       highlightConcs: Array.isArray(viewOptions.highlightConcs) ? viewOptions.highlightConcs.map(Number) : [],
@@ -1505,18 +1512,29 @@
       showErrorBars: viewOptions.showErrorBars !== false,
     };
     const hasHighlight = view.highlightConcs.length > 0;
-    const isSelected = (c) => view.highlightConcs.includes(Number(c));
-    const visibleRows = view.isolate && hasHighlight ? rows.filter((r) => isSelected(r.concentration)) : rows;
+    const isSelected = (c) => view.highlightConcs.some((v) => Math.abs(v - Number(c)) < 1e-6);
+    const visibleRows = view.isolate && hasHighlight ? primaryRows.filter((r) => isSelected(r.concentration)) : primaryRows;
+    const visibleRefRows =
+      mode === "both"
+        ? view.isolate && hasHighlight
+          ? refRows.filter((r) => isSelected(r.concentration))
+          : refRows
+        : [];
     const specs = {};
 
     // 1. Bioluminescence Inhibition (%) vs. Concentration
     const inhRows = (view.logX ? visibleRows.filter((r) => r.concentration > 0) : visibleRows).filter((r) => r.inhibition !== null);
-    if (inhRows.length > 0) {
-      const traces = [
-        {
+    const refInhRows = (view.logX ? visibleRefRows.filter((r) => r.concentration > 0) : visibleRefRows).filter((r) => r.inhibition !== null);
+
+    if (inhRows.length > 0 || refInhRows.length > 0) {
+      const traces = [];
+
+      if (inhRows.length > 0) {
+        traces.push({
           type: "scatter",
           mode: "lines+markers",
-          name: "Luminescence Inhibition (%)",
+          meta: mode === "reference" ? { varKey: "znso4_ref" } : undefined,
+          name: mode === "reference" ? "ZnSO₄·7H₂O Ref Inhibition (%)" : "Luminescence Inhibition (%)",
           x: inhRows.map((r) => r.concentration),
           y: inhRows.map((r) => r.inhibition),
           error_y: {
@@ -1526,7 +1544,7 @@
             thickness: 1.5,
             width: 4,
           },
-          line: { color: t.crimson, width: 2.8 },
+          line: { color: mode === "reference" ? t.blue : t.crimson, width: 2.8 },
           marker: {
             size: inhRows.map((r) => (hasHighlight && isSelected(r.concentration) ? 13 : 8.5)),
             color: inhRows.map((r) => {
@@ -1535,9 +1553,30 @@
             }),
             line: { width: 1.5, color: t.plotBg },
           },
-          hovertemplate: `<b>%{x} ${concUnit}</b><br>Inhibition: %{y:.2f}%<extra></extra>`,
-        },
-      ];
+          hovertemplate: `<b>%{x:.4g} ${primaryUnit}</b><br>Inhibition: %{y:.2f}%<extra></extra>`,
+        });
+      }
+
+      if (mode === "both" && refInhRows.length > 0) {
+        traces.push({
+          type: "scatter",
+          mode: "lines+markers",
+          meta: { varKey: "znso4_ref" },
+          name: "ZnSO₄·7H₂O Ref (mg/L)",
+          x: refInhRows.map((r) => r.concentration),
+          y: refInhRows.map((r) => r.inhibition),
+          error_y: {
+            type: "data",
+            array: refInhRows.map((r) => r.sdInhibition || 0),
+            visible: view.showErrorBars,
+            thickness: 1.5,
+            width: 4,
+          },
+          line: { color: t.blue, width: 2.4, dash: "dash" },
+          marker: { size: 8, symbol: "diamond", color: t.blue, line: { width: 1.5, color: t.plotBg } },
+          hovertemplate: `<b>ZnSO₄·7H₂O: %{x:.4g} mg/L</b><br>Inhibition: %{y:.2f}%<extra></extra>`,
+        });
+      }
 
       const shapes = [
         {
@@ -1582,25 +1621,56 @@
         },
       ];
 
-      if (ecTarget && ecTarget.status === "interpolated" && (!view.logX || ecTarget.value > 0)) {
+      if (primaryEcTarget && primaryEcTarget.status === "interpolated" && (!view.logX || primaryEcTarget.value > 0)) {
         traces.push({
           type: "scatter",
           mode: "markers",
-          name: `Est. EC${targetPct}`,
-          x: [ecTarget.value],
+          name: mode === "reference" ? `Est. Ref EC${targetPct}` : `Est. EC${targetPct}`,
+          x: [primaryEcTarget.value],
           y: [targetPct],
           marker: { size: 11, symbol: "x", color: t.amber, line: { width: 2.5, color: t.amber } },
-          hovertemplate: `<b>Est. EC${targetPct}</b><br>${ecTarget.value.toFixed(4)} ${concUnit}<extra></extra>`,
+          hovertemplate: `<b>Est. EC${targetPct}</b><br>${primaryEcTarget.value.toFixed(4)} ${primaryUnit}<extra></extra>`,
         });
       }
 
+      if (mode === "both" && refEcTarget && refEcTarget.status === "interpolated" && (!view.logX || refEcTarget.value > 0)) {
+        traces.push({
+          type: "scatter",
+          mode: "markers",
+          name: `Est. ZnSO₄ Ref EC${targetPct}`,
+          x: [refEcTarget.value],
+          y: [targetPct],
+          marker: { size: 11, symbol: "diamond-open", color: t.blue, line: { width: 2.2, color: t.blue } },
+          hovertemplate: `<b>Est. ZnSO₄·7H₂O EC${targetPct}</b><br>${refEcTarget.value.toFixed(4)} mg/L<extra></extra>`,
+        });
+      }
+
+      const inhTitle =
+        mode === "reference"
+          ? "ZnSO₄·7H₂O Reference: Inhibition (%) vs. Concentration"
+          : mode === "both"
+          ? "Bioluminescence Inhibition (%): Test Sample & ZnSO₄·7H₂O Ref"
+          : "Bioluminescence Inhibition (%) vs. Concentration";
+      const inhXTitle =
+        mode === "reference"
+          ? view.logX
+            ? "ZnSO₄·7H₂O Concentration (mg/L, log₁₀ scale, c > 0)"
+            : "ZnSO₄·7H₂O Concentration (mg/L)"
+          : mode === "both"
+          ? view.logX
+            ? `Concentration (${concUnit} / mg/L ZnSO₄·7H₂O, log₁₀, c > 0)`
+            : `Concentration (${concUnit} / mg/L ZnSO₄·7H₂O)`
+          : view.logX
+          ? `Concentration (${concUnit}, log₁₀ scale, c > 0)`
+          : `Concentration (${concUnit})`;
+
       specs.inhibition = {
         key: "vibrio_inhibition",
-        title: "Bioluminescence Inhibition (%) vs. Concentration",
+        title: inhTitle,
         traces,
         layout: baseLayout(
-          "Bioluminescence Inhibition (%) vs. Concentration",
-          view.logX ? `Concentration (${concUnit}, log₁₀ scale, c > 0)` : `Concentration (${concUnit})`,
+          inhTitle,
+          inhXTitle,
           "Luminescence Inhibition (%)",
           { shapes, annotations, xaxis: view.logX ? { type: "log" } : {} },
           forceLight
@@ -1609,50 +1679,76 @@
     }
 
     // 2. Luminescence Intensity Comparison: I0, Corrected Expected Ict, Measured It
-    const labels = visibleRows.map((r) => `${r.concentration} ${concUnit}${r.isControl ? " ★" : ""}`);
-    const op = visibleRows.map((r) => (!hasHighlight || isSelected(r.concentration) ? 0.88 : 0.25));
-    const lumLayout = baseLayout("Luminescence Intensity: I₀ vs. Expected Ict vs. Measured It", `Concentration (${concUnit})`, "Luminescence (RLU)", {}, forceLight);
-    lumLayout.barmode = "group";
+    const barItems =
+      mode === "reference"
+        ? visibleRows.map((r) => ({ ...r, label: `${Number(r.concentration.toFixed(3))} mg/L` }))
+        : mode === "both"
+        ? [
+            ...visibleRows.map((r) => ({ ...r, label: `${r.concentration} ${concUnit}${r.isControl ? " ★" : ""}` })),
+            ...visibleRefRows.map((r) => ({ ...r, label: `ZnSO₄ ${Number(r.concentration.toFixed(3))} mg/L` })),
+          ]
+        : visibleRows.map((r) => ({ ...r, label: `${r.concentration} ${concUnit}${r.isControl ? " ★" : ""}` }));
 
-    specs.luminescence = {
-      key: "vibrio_luminescence",
-      title: lumLayout.title.text,
-      traces: [
-        {
-          type: "bar",
-          name: "Initial (I₀)",
-          x: labels,
-          y: visibleRows.map((r) => r.meanI0),
-          marker: { color: t.blue, opacity: op },
-          hovertemplate: "<b>%{x}</b><br>I₀: %{y:,.1f} RLU<extra></extra>",
-        },
-        {
-          type: "bar",
-          name: "Expected (Ict = I₀·fkt)",
-          x: labels,
-          y: visibleRows.map((r) => r.meanIct),
-          marker: { color: t.amber, opacity: op },
-          hovertemplate: "<b>%{x}</b><br>Ict: %{y:,.1f} RLU<extra></extra>",
-        },
-        {
-          type: "bar",
-          name: "Measured (It)",
-          x: labels,
-          y: visibleRows.map((r) => r.meanIt),
-          marker: { color: t.teal, opacity: op },
-          hovertemplate: "<b>%{x}</b><br>It: %{y:,.1f} RLU<extra></extra>",
-        },
-      ],
-      layout: lumLayout,
-    };
+    if (barItems.length > 0) {
+      const labels = barItems.map((r) => r.label);
+      const op = barItems.map((r) => (!hasHighlight || isSelected(r.concentration) ? 0.88 : 0.25));
+      const lumTitle =
+        mode === "reference"
+          ? "ZnSO₄·7H₂O Reference Luminescence: I₀ vs. Ict vs. It"
+          : "Luminescence Intensity: I₀ vs. Expected Ict vs. Measured It";
+      const lumXTitle = mode === "reference" ? "ZnSO₄·7H₂O Concentration (mg/L)" : `Concentration (${concUnit})`;
+      const lumLayout = baseLayout(lumTitle, lumXTitle, "Luminescence (RLU)", {}, forceLight);
+      lumLayout.barmode = "group";
+
+      specs.luminescence = {
+        key: "vibrio_luminescence",
+        title: lumLayout.title.text,
+        traces: [
+          {
+            type: "bar",
+            name: "Initial (I₀)",
+            x: labels,
+            y: barItems.map((r) => r.meanI0),
+            marker: { color: t.blue, opacity: op },
+            hovertemplate: "<b>%{x}</b><br>I₀: %{y:,.1f} RLU<extra></extra>",
+          },
+          {
+            type: "bar",
+            name: "Expected (Ict = I₀·fkt)",
+            x: labels,
+            y: barItems.map((r) => r.meanIct),
+            marker: { color: t.amber, opacity: op },
+            hovertemplate: "<b>%{x}</b><br>Ict: %{y:,.1f} RLU<extra></extra>",
+          },
+          {
+            type: "bar",
+            name: "Measured (It)",
+            x: labels,
+            y: barItems.map((r) => r.meanIt),
+            marker: { color: t.teal, opacity: op },
+            hovertemplate: "<b>%{x}</b><br>It: %{y:,.1f} RLU<extra></extra>",
+          },
+        ],
+        layout: lumLayout,
+      };
+    }
 
     return specs;
   }
 
   function renderVibrioCharts(analysis, concUnit, viewOptions = {}) {
-    const { rows } = analysis;
-    if (!rows || rows.length === 0) {
-      showEmpty("vibrio-chart-inhibition", "No Vibrio luminescence data yet", "Enter I₀ and It readings (include 2% NaCl control) on the left to compute fkt and inhibition %.");
+    const mode = viewOptions.datasetMode === "reference" || viewOptions.datasetMode === "both" ? viewOptions.datasetMode : "sample";
+    const rows = analysis?.rows || [];
+    const refRows = analysis?.refRows || [];
+    const hasAny = mode === "reference" ? refRows.length > 0 : mode === "both" ? rows.length > 0 || refRows.length > 0 : rows.length > 0;
+    if (!hasAny) {
+      showEmpty(
+        "vibrio-chart-inhibition",
+        mode === "reference" ? "No ZnSO₄·7H₂O reference data yet" : "No Vibrio luminescence data yet",
+        mode === "reference"
+          ? "Add 2% NaCl controls and ZnSO₄·7H₂O Reference dilution readings on the left."
+          : "Enter I₀ and It readings (include 2% NaCl control) on the left to compute fkt and inhibition %."
+      );
       showEmpty("vibrio-chart-luminescence", "No luminescence readings yet", "I₀ vs. corrected Ict vs. measured It bar comparison will appear here.");
       return;
     }
@@ -1662,13 +1758,14 @@
     const styleFor = (cid) => mergeStyleOptions(view.style, view.perChartStyles[cid], view.variableStyles);
 
     if (!specs.inhibition) {
-      renderedSpecs.delete("vibrio-chart-inhibition");
       showEmpty("vibrio-chart-inhibition", "2% NaCl Control missing", "Add at least one Control row (2% NaCl) with I₀ and It so correction factor fkt can be computed.");
     } else {
       renderChartInto("vibrio-chart-inhibition", specs.inhibition, "vibrio_inhibition", styleFor("vibrio-chart-inhibition"));
     }
 
-    if (specs.luminescence) {
+    if (!specs.luminescence) {
+      showEmpty("vibrio-chart-luminescence", "No luminescence readings yet", "I₀ vs. corrected Ict vs. measured It bar comparison will appear here.");
+    } else {
       renderChartInto("vibrio-chart-luminescence", specs.luminescence, "vibrio_luminescence", styleFor("vibrio-chart-luminescence"));
     }
   }

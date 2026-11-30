@@ -41,7 +41,7 @@
       cc: { selectedConcs: new Set(), filterMode: "highlight", showErrorBars: true, showFitLines: false, logX: false, icTarget: 50, style: { ...C.DEFAULT_CHART_STYLE } },
       lemna: { selectedConcs: new Set(), filterMode: "highlight", showErrorBars: true, showFitLines: false, logX: false, icTarget: 50, style: { ...C.DEFAULT_CHART_STYLE } },
       daphnia: { selectedConcs: new Set(), filterMode: "highlight", useAbbott: true, logX: false, targetPct: 50, style: { ...C.DEFAULT_CHART_STYLE } },
-      vibrio: { selectedConcs: new Set(), filterMode: "highlight", showErrorBars: true, logX: false, targetPct: 50, style: { ...C.DEFAULT_CHART_STYLE } },
+      vibrio: { selectedConcs: new Set(), filterMode: "highlight", showErrorBars: true, logX: false, targetPct: 50, datasetMode: "auto", style: { ...C.DEFAULT_CHART_STYLE } },
       dilutions: { style: { ...C.DEFAULT_CHART_STYLE } },
     },
     variableStyles: {},
@@ -1607,6 +1607,9 @@
         ? contactTimes.map((t) => `<option value="${t}" ${t === state.vibrioContactMin ? "selected" : ""}>${t} min</option>`).join("")
         : `<option value="30">30 min</option>`;
 
+    exp.vibrioRefConfig = S.normalizeVibrioRefConfig(exp.vibrioRefConfig);
+    syncVibrioRefForm(exp);
+
     const activeForTime = activeVibrio.filter((e) => (Number(e.contactMin) || 30) === state.vibrioContactMin);
     const uniqueConcs = Array.from(
       new Set(activeForTime.filter((e) => e.sampleType !== "reference").map((e) => Number(e.concentration)).filter(Number.isFinite))
@@ -1630,7 +1633,28 @@
     });
     state.lastVibrioAnalysis = analysis;
 
-    renderConcChips("vibrio-conc-chips", uniqueConcs, controlConc, unit, view);
+    const hasNonCtrlSample = analysis.rows.some((r) => !r.isControl);
+    const effectiveMode =
+      view.datasetMode === "reference" || view.datasetMode === "both"
+        ? view.datasetMode
+        : view.datasetMode === "sample"
+        ? "sample"
+        : !hasNonCtrlSample && analysis.refRows.length > 0
+        ? "reference"
+        : "sample";
+    $("vibrio-dataset-mode")?.querySelectorAll("button[data-vibrio-dataset]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.vibrioDataset === effectiveMode);
+    });
+
+    const refConcs = analysis.refRows.map((r) => r.concentration);
+    const chipConcs =
+      effectiveMode === "reference"
+        ? refConcs
+        : effectiveMode === "both"
+        ? Array.from(new Set([...uniqueConcs, ...refConcs])).sort((a, b) => a - b)
+        : uniqueConcs;
+    const chipUnit = effectiveMode === "reference" ? "mg/L" : unit;
+    renderConcChips("vibrio-conc-chips", chipConcs, effectiveMode === "reference" ? null : controlConc, chipUnit, view);
 
     // Entries list
     $("vibrio-list-count").textContent = exp.vibrioEntries.length;
@@ -1645,7 +1669,13 @@
           const isCtrl = e.sampleType === "control" || (e.sampleType !== "reference" && Number(e.concentration) === controlConc);
           const isRef = e.sampleType === "reference";
           const isIgnored = Boolean(e.ignored);
-          const tag = isRef ? "ZnSO₄ Ref" : `${e.concentration} ${escapeHtml(unit)}${isCtrl ? " · 2% NaCl" : ""}`;
+          const tag = isRef
+            ? `ZnSO₄·7H₂O · ${M.formatNum(Number(e.concentration), 2)} mg/L`
+            : `${e.concentration} ${escapeHtml(unit)}${isCtrl ? " · 2% NaCl" : ""}`;
+          const ratioDetail =
+            isRef && Number.isFinite(Number(e.znMl)) && Number.isFinite(Number(e.naclMl))
+              ? ` · ${e.znMl}:${e.naclMl} mL (${(Number(e.znRatio) || 0).toFixed(3)})`
+              : "";
           return `
             <div class="entry-item ${e.id === editId ? "editing" : ""} ${isIgnored ? "ignored" : ""}">
               <div class="entry-main">
@@ -1654,7 +1684,7 @@
                   <span class="entry-val">${Number(e.contactMin || 30)} min</span>
                   ${isIgnored ? `<span class="entry-ignored-tag">Ignored</span>` : ""}
                 </div>
-                <div class="entry-sub">I₀=${e.i0} → Iₜ=${e.it}${e.well ? ` · ${escapeHtml(e.well)}` : ""}</div>
+                <div class="entry-sub">I₀=${e.i0} → Iₜ=${e.it}${ratioDetail}${e.well ? ` · ${escapeHtml(e.well)}` : ""}</div>
               </div>
               <div class="entry-actions">
                 ${renderEntryToggleHtml("vibrio", e.id, isIgnored)}
@@ -1675,26 +1705,35 @@
       $("vibrio-kpi-fkt-sub").textContent = "Add 2% NaCl control to compute f_kt";
     }
 
-    const inhRows = analysis.rows.filter((r) => !r.isControl && r.inhibition !== null);
+    const useRefKpi = effectiveMode === "reference";
+    const activeKpiUnit = useRefKpi ? "mg/L ZnSO₄·7H₂O" : unit;
+    const inhRows = (useRefKpi ? analysis.refRows : analysis.rows).filter((r) => !r.isControl && r.inhibition !== null);
     if (inhRows.length > 0) {
       const maxRow = inhRows.reduce((b, c) => (c.inhibition > b.inhibition ? c : b), inhRows[0]);
       $("vibrio-kpi-max-inh").textContent = `${maxRow.inhibition.toFixed(1)}%`;
-      $("vibrio-kpi-max-inh-sub").innerHTML = `At ${maxRow.concentration} ${escapeHtml(unit)} · ${maxRow.toxic ? '<span class="valid-pill fail">TOXIC (&gt;20%)</span>' : '<span class="valid-pill ok">NON-TOXIC</span>'}`;
+      $("vibrio-kpi-max-inh-sub").innerHTML = `At ${M.formatNum(maxRow.concentration, useRefKpi ? 2 : 4)} ${escapeHtml(activeKpiUnit)} · ${maxRow.toxic ? '<span class="valid-pill fail">TOXIC (&gt;20%)</span>' : '<span class="valid-pill ok">NON-TOXIC</span>'}`;
     } else {
       $("vibrio-kpi-max-inh").textContent = "—";
       $("vibrio-kpi-max-inh-sub").textContent = ">20% = toxic";
     }
 
-    $("vibrio-kpi-ec-label").textContent = `Est. EC${view.targetPct} (Linear)`;
-    const ecDisp = formatIc50Card(analysis.ecTarget, unit, view.targetPct);
+    $("vibrio-kpi-ec-label").textContent = useRefKpi
+      ? `ZnSO₄·7H₂O EC${view.targetPct}`
+      : `Est. EC${view.targetPct} (Linear)`;
+    const ecDisp = formatIc50Card(useRefKpi ? analysis.refEcTarget : analysis.ecTarget, activeKpiUnit, view.targetPct);
     $("vibrio-kpi-ec").textContent = ecDisp.main;
     $("vibrio-kpi-ec-sub").textContent = ecDisp.sub;
 
     const refAvg = analysis.referenceRows.length > 0
       ? M.mean(analysis.referenceRows.map((r) => r.inhibition).filter((v) => v !== null))
       : null;
-    $("vibrio-kpi-lid").textContent = analysis.lid !== null ? `${analysis.lid} ${unit}` : "—";
-    $("vibrio-kpi-lid-sub").textContent = refAvg !== null ? `ZnSO₄ Ref inh: ${refAvg.toFixed(1)}%` : "Highest conc. ≤20% inh.";
+    const lidVal = useRefKpi ? analysis.refLid : analysis.lid;
+    $("vibrio-kpi-lid").textContent = lidVal !== null ? `${M.formatNum(Number(lidVal), useRefKpi ? 2 : 4)} ${activeKpiUnit}` : "—";
+    if (analysis.refEc50 && analysis.refEc50.status === "interpolated") {
+      $("vibrio-kpi-lid-sub").textContent = `ZnSO₄ Ref EC50: ${analysis.refEc50.value.toFixed(2)} mg/L`;
+    } else {
+      $("vibrio-kpi-lid-sub").textContent = refAvg !== null ? `ZnSO₄ Ref inh: ${refAvg.toFixed(1)}%` : "Highest conc. ≤20% inh.";
+    }
 
     if (state.activeTab === "vibrio") {
       C.renderVibrioCharts(analysis, unit, {
@@ -1702,6 +1741,7 @@
         isolate: view.filterMode === "isolate",
         logX: view.logX,
         showErrorBars: view.showErrorBars,
+        datasetMode: effectiveMode,
         style: view.style,
         perChartStyles: state.perChartStyles,
         variableStyles: state.variableStyles,
@@ -1711,7 +1751,7 @@
 
     // Table
     const tbl = $("vibrio-table-container");
-    if (analysis.rows.length === 0 && analysis.referenceRows.length === 0) {
+    if (analysis.rows.length === 0 && analysis.refRows.length === 0) {
       tbl.innerHTML = `<div style="padding: 18px; text-align: center; color: var(--text-muted);">No Vibrio luminescence readings to tabulate yet.</div>`;
     } else {
       const sampleRowsHtml = analysis.rows
@@ -1729,19 +1769,23 @@
         )
         .join("");
 
-      const refRowsHtml = analysis.referenceRows
-        .map(
-          (r) => `
-          <tr>
-            <td>ZnSO₄·7H₂O Ref (${r.concentration} ${escapeHtml(unit)})</td>
-            <td>1</td>
-            <td>${M.formatNum(r.i0, 1)}</td>
-            <td>${r.ict !== null ? M.formatNum(r.ict, 1) : "—"}</td>
-            <td>${M.formatNum(r.it, 1)}</td>
+      const refRowsHtml = analysis.refRows
+        .map((r) => {
+          const ratioMeta =
+            r.znMl !== null && r.naclMl !== null
+              ? ` <span class="form-hint">(${r.znMl}:${r.naclMl} mL · ${(r.znRatio ?? 0).toFixed(3)} mL/mL)</span>`
+              : "";
+          return `
+          <tr data-conc-row="${r.concentration}" class="${view.selectedConcs.has(r.concentration) ? "row-highlighted" : ""}" title="Click to highlight ZnSO₄·7H₂O concentration">
+            <td>ZnSO₄·7H₂O Ref: <strong>${M.formatNum(r.concentration, 2)} mg/L</strong>${ratioMeta}</td>
+            <td>${r.n}</td>
+            <td>${M.formatNum(r.meanI0, 1)}</td>
+            <td>${r.meanIct !== null ? M.formatNum(r.meanIct, 1) : "—"}</td>
+            <td>${M.formatNum(r.meanIt, 1)}</td>
             <td class="${formatInhClass(r.inhibition)}">${r.inhibition !== null ? `${r.inhibition.toFixed(2)}%` : "—"}</td>
-            <td>Positive Ref</td>
-          </tr>`
-        )
+            <td>${r.toxic ? '<span class="valid-pill fail">Ref Toxic (&gt;20%)</span>' : '<span class="valid-pill ok">Ref ≤20%</span>'}</td>
+          </tr>`;
+        })
         .join("");
 
       tbl.innerHTML = `
@@ -1762,7 +1806,73 @@
     }
   }
 
-  function resetVibrioForm() {
+  function toggleVibrioTypeUI(sampleType) {
+    const isRef = sampleType === "reference";
+    if ($("vibrio-conc-field")) $("vibrio-conc-field").hidden = isRef;
+    if ($("vibrio-conc")) $("vibrio-conc").required = !isRef;
+    if ($("vibrio-ref-fields")) $("vibrio-ref-fields").hidden = !isRef;
+    if (isRef) updateVibrioRefPreview();
+  }
+
+  function syncVibrioRefForm(exp) {
+    if (!exp) return;
+    const cfg = S.normalizeVibrioRefConfig(exp.vibrioRefConfig);
+    exp.vibrioRefConfig = cfg;
+    $("vibrio-ref-stock-mode")?.querySelectorAll("button[data-ref-mode]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.refMode === cfg.inputMode);
+    });
+    const isEin = cfg.inputMode !== "direct";
+    if ($("vibrio-ref-einwaage-row")) $("vibrio-ref-einwaage-row").hidden = !isEin;
+    if ($("vibrio-ref-direct-row")) $("vibrio-ref-direct-row").hidden = isEin;
+    if ($("vibrio-ref-mass") && document.activeElement !== $("vibrio-ref-mass")) $("vibrio-ref-mass").value = String(cfg.massMg);
+    if ($("vibrio-ref-vol") && document.activeElement !== $("vibrio-ref-vol")) $("vibrio-ref-vol").value = String(cfg.volMl);
+    if ($("vibrio-ref-direct") && document.activeElement !== $("vibrio-ref-direct")) $("vibrio-ref-direct").value = String(cfg.directMgL);
+    updateVibrioRefPreview();
+  }
+
+  function getCurrentVibrioRefStockMgL() {
+    const exp = getActiveExp();
+    const cfg = exp ? S.normalizeVibrioRefConfig(exp.vibrioRefConfig) : S.normalizeVibrioRefConfig();
+    return M.computeVibrioRefStockMgL(cfg);
+  }
+
+  function updateVibrioRefPreview() {
+    const exp = getActiveExp();
+    const stockMgL = getCurrentVibrioRefStockMgL();
+    if ($("vibrio-ref-stock-preview")) {
+      $("vibrio-ref-stock-preview").textContent = `Stock: ${stockMgL.toFixed(2)} mg/L ZnSO₄·7H₂O`;
+    }
+
+    const recalcBtn = $("btn-vibrio-recalc-ref");
+    if (recalcBtn && exp) {
+      const outdatedCount = (exp.vibrioEntries || []).filter((e) => {
+        if (e.sampleType !== "reference") return false;
+        if (!Number.isFinite(Number(e.znMl)) || !Number.isFinite(Number(e.naclMl))) return false;
+        const next = M.computeVibrioRefConcMgL(stockMgL, Number(e.znMl), Number(e.naclMl));
+        return next && Math.abs(next.concMgL - Number(e.concentration)) > 1e-4;
+      }).length;
+      recalcBtn.hidden = outdatedCount === 0;
+      if (outdatedCount > 0) recalcBtn.textContent = `Apply to ${outdatedCount} ref`;
+    }
+
+    const znMl = Number($("vibrio-zn-ml")?.value);
+    const naclMl = Number($("vibrio-nacl-ml")?.value);
+    const calc = M.computeVibrioRefConcMgL(stockMgL, znMl, naclMl);
+    if (calc) {
+      if ($("vibrio-ref-ratio-label")) {
+        $("vibrio-ref-ratio-label").textContent = `Ratio: ${calc.ratio.toFixed(4)} mL/mL (${znMl}:${naclMl} mL)`;
+      }
+      if ($("vibrio-ref-conc-preview")) {
+        $("vibrio-ref-conc-preview").textContent = `${calc.concMgL.toFixed(2)} mg/L ZnSO₄·7H₂O`;
+      }
+    } else {
+      if ($("vibrio-ref-ratio-label")) $("vibrio-ref-ratio-label").textContent = "Enter Zn & NaCl volumes (mL)";
+      if ($("vibrio-ref-conc-preview")) $("vibrio-ref-conc-preview").textContent = "— mg/L ZnSO₄·7H₂O";
+    }
+  }
+
+  function resetVibrioForm(keepType = false) {
+    const prevType = keepType ? $("vibrio-type").value : "sample";
     $("vibrio-edit-id").value = "";
     $("vibrio-form-title").textContent = "New Vibrio Reading";
     $("vibrio-submit-btn").textContent = "Add Luminescence Reading";
@@ -1770,11 +1880,14 @@
     $("vibrio-delete-wrap").hidden = true;
     $("vibrio-delete-wrap").open = false;
     disarmButton($("vibrio-delete-btn"));
-    $("vibrio-type").value = "sample";
+    $("vibrio-type").value = prevType || "sample";
     $("vibrio-conc").value = "";
+    $("vibrio-zn-ml").value = "1";
+    $("vibrio-nacl-ml").value = "0";
     $("vibrio-well").value = "";
     $("vibrio-i0").value = "";
     $("vibrio-it").value = "";
+    toggleVibrioTypeUI($("vibrio-type").value);
   }
 
   // ==========================================================================
@@ -3977,10 +4090,65 @@
 
     // ---------- Vibrio fischeri Events ----------
     $("vibrio-type").addEventListener("change", (ev) => {
+      toggleVibrioTypeUI(ev.target.value);
       if (ev.target.value === "control" && $("vibrio-conc").value === "") {
         $("vibrio-conc").value = "0";
-      } else if (ev.target.value === "reference" && $("vibrio-conc").value === "") {
-        $("vibrio-conc").value = "219.8";
+      }
+    });
+
+    $("vibrio-ref-stock-mode")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-ref-mode]");
+      const exp = getActiveExp();
+      if (!btn || !exp) return;
+      exp.vibrioRefConfig = S.normalizeVibrioRefConfig(exp.vibrioRefConfig);
+      exp.vibrioRefConfig.inputMode = btn.dataset.refMode === "direct" ? "direct" : "einwaage";
+      persist();
+      syncVibrioRefForm(exp);
+    });
+
+    [
+      ["vibrio-ref-mass", "massMg"],
+      ["vibrio-ref-vol", "volMl"],
+      ["vibrio-ref-direct", "directMgL"],
+    ].forEach(([elId, field]) => {
+      $(elId)?.addEventListener("input", () => {
+        const exp = getActiveExp();
+        if (!exp) return;
+        exp.vibrioRefConfig = S.normalizeVibrioRefConfig(exp.vibrioRefConfig);
+        const val = Number($(elId).value);
+        if (Number.isFinite(val) && val > 0) {
+          exp.vibrioRefConfig[field] = val;
+          if (field !== "directMgL") {
+            exp.vibrioRefConfig.directMgL = Number(M.computeVibrioRefStockMgL(exp.vibrioRefConfig).toFixed(4));
+          }
+          persist();
+        }
+        updateVibrioRefPreview();
+      });
+    });
+
+    $("vibrio-zn-ml")?.addEventListener("input", updateVibrioRefPreview);
+    $("vibrio-nacl-ml")?.addEventListener("input", updateVibrioRefPreview);
+
+    $("btn-vibrio-recalc-ref")?.addEventListener("click", () => {
+      const exp = getActiveExp();
+      if (!exp) return;
+      const stockMgL = getCurrentVibrioRefStockMgL();
+      let updated = 0;
+      for (const e of exp.vibrioEntries || []) {
+        if (e.sampleType !== "reference") continue;
+        if (!Number.isFinite(Number(e.znMl)) || !Number.isFinite(Number(e.naclMl))) continue;
+        const calc = M.computeVibrioRefConcMgL(stockMgL, Number(e.znMl), Number(e.naclMl));
+        if (!calc) continue;
+        e.stockMgL = Number(stockMgL.toFixed(4));
+        e.znRatio = Number(calc.ratio.toFixed(6));
+        e.concentration = Number(calc.concMgL.toFixed(4));
+        updated++;
+      }
+      if (updated > 0) {
+        persist();
+        renderVibrioTab();
+        toast(`Recalculated ${updated} ZnSO₄·7H₂O reading(s)`);
       }
     });
 
@@ -3992,16 +4160,39 @@
       const editId = $("vibrio-edit-id").value;
       const sampleType = $("vibrio-type").value || "sample";
       const contactMin = Number($("vibrio-contact").value) || 30;
-      const conc = Number($("vibrio-conc").value);
       const i0 = Number($("vibrio-i0").value);
       const it = Number($("vibrio-it").value);
-      if (!Number.isFinite(conc) || !Number.isFinite(i0) || i0 <= 0 || !Number.isFinite(it) || it < 0) return;
+      if (!Number.isFinite(i0) || i0 <= 0 || !Number.isFinite(it) || it < 0) return;
+
+      let conc = Number($("vibrio-conc").value);
+      let refMeta = {};
+      if (sampleType === "reference") {
+        const stockMgL = getCurrentVibrioRefStockMgL();
+        const znMl = Number($("vibrio-zn-ml").value);
+        const naclMl = Number($("vibrio-nacl-ml").value);
+        const calc = M.computeVibrioRefConcMgL(stockMgL, znMl, naclMl);
+        if (!calc) {
+          toast("Enter valid ZnSO₄ and 2% NaCl volumes (total > 0 mL)");
+          return;
+        }
+        conc = Number(calc.concMgL.toFixed(4));
+        refMeta = {
+          concUnit: "mg/L ZnSO₄·7H₂O",
+          znMl,
+          naclMl,
+          znRatio: Number(calc.ratio.toFixed(6)),
+          stockMgL: Number(stockMgL.toFixed(4)),
+        };
+      } else if (!Number.isFinite(conc)) {
+        return;
+      }
 
       const entry = {
         id: editId || S.uid("vib"),
         sampleType,
         contactMin,
         concentration: conc,
+        ...refMeta,
         well: $("vibrio-well").value.trim(),
         i0,
         it,
@@ -4016,7 +4207,7 @@
         toast("Vibrio reading added");
       }
       state.vibrioContactMin = contactMin;
-      resetVibrioForm();
+      resetVibrioForm(sampleType === "reference");
       persist();
       renderExperimentHeader();
       renderVibrioTab();
@@ -4037,6 +4228,20 @@
       $("vibrio-type").value = item.sampleType || "sample";
       $("vibrio-contact").value = String(item.contactMin || 30);
       $("vibrio-conc").value = item.concentration;
+      if (item.sampleType === "reference") {
+        const stock = Number.isFinite(Number(item.stockMgL)) && Number(item.stockMgL) > 0
+          ? Number(item.stockMgL)
+          : getCurrentVibrioRefStockMgL();
+        if (Number.isFinite(Number(item.znMl)) && Number.isFinite(Number(item.naclMl))) {
+          $("vibrio-zn-ml").value = String(item.znMl);
+          $("vibrio-nacl-ml").value = String(item.naclMl);
+        } else {
+          const frac = stock > 0 ? Math.max(0, Math.min(1, Number(item.concentration) / stock)) : 1;
+          $("vibrio-zn-ml").value = String(Number(frac.toFixed(4)));
+          $("vibrio-nacl-ml").value = String(Number((1 - frac).toFixed(4)));
+        }
+      }
+      toggleVibrioTypeUI(item.sampleType || "sample");
       $("vibrio-well").value = item.well || "";
       $("vibrio-i0").value = item.i0;
       $("vibrio-it").value = item.it;
@@ -4104,6 +4309,14 @@
       state.views.vibrio.targetPct = Number(ev.target.value) || 50;
       renderVibrioTab();
     });
+
+    $("vibrio-dataset-mode")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button[data-vibrio-dataset]");
+      if (!btn) return;
+      state.views.vibrio.datasetMode = btn.dataset.vibrioDataset;
+      state.views.vibrio.selectedConcs.clear();
+      renderVibrioTab();
+    });
     $("vibrio-conc-chips").addEventListener("click", (ev) => {
       const reset = ev.target.closest("[data-chip-reset]");
       if (reset) {
@@ -4140,18 +4353,36 @@
     $("btn-vibrio-export-csv").addEventListener("click", () => {
       const exp = getActiveExp();
       const a = state.lastVibrioAnalysis;
-      if (!exp || !a || a.rows.length === 0) return toast("No Vibrio data to export");
-      const headers = ["Concentration", "Is_Control", "n", "Mean_I0", "f_kt", "Expected_Ict", "Mean_It", "Inhibition_Pct", "Toxic_Over_20Pct"];
-      const rows = a.rows.map((r) => [
-        r.concentration, r.isControl, r.n,
+      if (!exp || !a || (a.rows.length === 0 && a.refRows.length === 0)) return toast("No Vibrio data to export");
+      const unit = exp.meta.concUnit || "mg/L";
+      const headers = ["Group", "Concentration", "Unit", "Zn_mL", "NaCl_mL", "Ratio_mL_per_mL", "Stock_mgL", "n", "Mean_I0", "f_kt", "Expected_Ict", "Mean_It", "Inhibition_Pct", "SD_Inhibition_Pct", "Toxic_Over_20Pct"];
+      const sampleRows = a.rows.map((r) => [
+        r.isControl ? "2% NaCl Control" : "Test Sample",
+        r.concentration, unit, "", "", "", "", r.n,
         M.formatNum(r.meanI0, 2),
         a.fkt !== null ? a.fkt.toFixed(5) : "",
         r.meanIct !== null ? M.formatNum(r.meanIct, 2) : "",
         r.meanIt !== null ? M.formatNum(r.meanIt, 2) : "",
         r.inhibition !== null ? r.inhibition.toFixed(2) : "",
+        r.sdInhibition !== undefined ? r.sdInhibition.toFixed(2) : "",
         r.toxic,
       ]);
-      S.downloadFile(`${slugify(exp.name)}_vibrio_${state.vibrioContactMin}min.csv`, S.toCSV(headers, rows), "text/csv");
+      const refCsvRows = a.refRows.map((r) => [
+        "ZnSO4·7H2O Reference",
+        Number(r.concentration.toFixed(4)), "mg/L ZnSO4·7H2O",
+        r.znMl ?? "", r.naclMl ?? "",
+        r.znRatio !== null ? r.znRatio.toFixed(6) : "",
+        r.stockMgL ?? "",
+        r.n,
+        M.formatNum(r.meanI0, 2),
+        a.fkt !== null ? a.fkt.toFixed(5) : "",
+        r.meanIct !== null ? M.formatNum(r.meanIct, 2) : "",
+        r.meanIt !== null ? M.formatNum(r.meanIt, 2) : "",
+        r.inhibition !== null ? r.inhibition.toFixed(2) : "",
+        r.sdInhibition !== undefined ? r.sdInhibition.toFixed(2) : "",
+        r.toxic,
+      ]);
+      S.downloadFile(`${slugify(exp.name)}_vibrio_${state.vibrioContactMin}min.csv`, S.toCSV(headers, [...sampleRows, ...refCsvRows]), "text/csv");
       toast("Exported Vibrio Bioluminescence CSV");
     });
 

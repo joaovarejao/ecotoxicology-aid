@@ -2004,6 +2004,66 @@ table.sci-table tbody tr.row-highlighted {
   color: var(--danger);
 }
 
+/* ---------- Vibrio ZnSO4·7H2O Reference Einwaage & Ratio Box ---------- */
+.vibrio-ref-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 9px 10px;
+  gap: 7px;
+}
+
+.vibrio-ref-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.vibrio-ref-subgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.vibrio-ref-subgrid[hidden] {
+  display: none;
+}
+
+.vibrio-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.vibrio-mini-field.full {
+  grid-column: 1 / -1;
+}
+
+.vibrio-ref-stock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.vibrio-ref-stock-bar .btn {
+  color: var(--accent);
+}
+
+.vibrio-ref-result {
+  margin-top: 2px;
+  padding: 7px 9px;
+}
+
 /* ---------- Entry Include/Ignore Toggle Switch ---------- */
 .entry-item.ignored {
   opacity: 0.56;

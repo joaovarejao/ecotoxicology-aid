@@ -843,6 +843,37 @@
    * Toxicity criterion: inhibition > 20%.
    * ISO 11348 validity criterion: 0.6 <= f_kt <= 1.8.
    */
+  function computeVibrioRefStockMgL(cfg) {
+    const c = cfg && typeof cfg === "object" ? cfg : {};
+    if (c.inputMode === "direct") {
+      const d = Number(c.directMgL);
+      return Number.isFinite(d) && d > 0 ? d : 219.8;
+    }
+    const massMg = Number(c.massMg);
+    const volMl = Number(c.volMl);
+    if (Number.isFinite(massMg) && massMg > 0 && Number.isFinite(volMl) && volMl > 0) {
+      return (massMg * 1000) / volMl;
+    }
+    return 219.8;
+  }
+
+  function computeVibrioRefConcMgL(stockMgL, znMl, naclMl) {
+    const stock = Number(stockMgL);
+    const vZn = Number(znMl);
+    const vNacl = Number(naclMl);
+    if (!Number.isFinite(stock) || stock <= 0 || !Number.isFinite(vZn) || vZn < 0 || !Number.isFinite(vNacl) || vNacl < 0) {
+      return null;
+    }
+    const totalMl = vZn + vNacl;
+    if (totalMl <= 0) return null;
+    const ratio = vZn / totalMl;
+    return {
+      totalMl,
+      ratio,
+      concMgL: stock * ratio,
+    };
+  }
+
   function analyzeVibrio(entries, options = {}) {
     const controlConc = Number.isFinite(Number(options.controlConc)) ? Number(options.controlConc) : 0;
     const contactMin = options.contactMin !== undefined && options.contactMin !== null ? Number(options.contactMin) : null;
@@ -853,11 +884,16 @@
         rows: [],
         replicates: [],
         referenceRows: [],
+        refRows: [],
         fkt: null,
         fktValid: null,
         ec20: null,
         ec50: null,
         ecTarget: null,
+        refEc20: null,
+        refEc50: null,
+        refEcTarget: null,
+        refLid: null,
         targetPct,
         lid: null,
         contactTimes: [],
@@ -939,9 +975,55 @@
         };
       });
 
+    // Aggregate ZnSO4·7H2O reference replicates by mg/L concentration
+    const refByConc = new Map();
+    for (const r of referenceRows) {
+      if (!Number.isFinite(r.concentration)) continue;
+      const key = Number(r.concentration.toFixed(6));
+      if (!refByConc.has(key)) refByConc.set(key, []);
+      refByConc.get(key).push(r);
+    }
+
+    const refRows = Array.from(refByConc.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([conc, grp]) => {
+        const i0s = grp.map((x) => x.i0).filter(Number.isFinite);
+        const its = grp.map((x) => x.it).filter(Number.isFinite);
+        const icts = grp.map((x) => x.ict).filter((v) => v !== null && Number.isFinite(v));
+        const inhs = grp.map((x) => x.inhibition).filter((v) => v !== null && Number.isFinite(v));
+        const meanInh = inhs.length > 0 ? mean(inhs) : null;
+        const sdInh = inhs.length > 1 ? sampleStd(inhs) : 0;
+        const sampleWithRatio = grp.find((x) => Number.isFinite(Number(x.znMl)) && Number.isFinite(Number(x.naclMl)));
+        return {
+          concentration: conc,
+          isControl: false,
+          isReference: true,
+          n: grp.length,
+          meanI0: mean(i0s),
+          meanIt: mean(its),
+          meanIct: icts.length > 0 ? mean(icts) : null,
+          inhibition: meanInh,
+          sdInhibition: sdInh,
+          toxic: meanInh !== null && meanInh > 20,
+          znMl: sampleWithRatio ? Number(sampleWithRatio.znMl) : null,
+          naclMl: sampleWithRatio ? Number(sampleWithRatio.naclMl) : null,
+          znRatio: sampleWithRatio && Number.isFinite(Number(sampleWithRatio.znRatio)) ? Number(sampleWithRatio.znRatio) : null,
+          stockMgL: sampleWithRatio && Number.isFinite(Number(sampleWithRatio.stockMgL)) ? Number(sampleWithRatio.stockMgL) : null,
+        };
+      });
+
     const ec20 = estimateICx(rows, 20);
     const ec50 = estimateICx(rows, 50);
     const ecTarget = estimateICx(rows, targetPct);
+
+    const ctrlRow = rows.find((r) => r.isControl && r.inhibition !== null);
+    const refForEc =
+      refRows.length > 0 && refRows[0].concentration > 0 && ctrlRow
+        ? [{ concentration: 0, inhibition: ctrlRow.inhibition }, ...refRows]
+        : refRows;
+    const refEc20 = estimateICx(refForEc, 20);
+    const refEc50 = estimateICx(refForEc, 50);
+    const refEcTarget = estimateICx(refForEc, targetPct);
 
     // LID / G_L: highest non-control concentration with inhibition <= 20%
     let lid = null;
@@ -951,16 +1033,28 @@
       }
     }
 
+    let refLid = null;
+    for (const r of refRows) {
+      if (r.inhibition !== null && r.inhibition <= 20) {
+        refLid = r.concentration;
+      }
+    }
+
     return {
       rows,
       replicates: evaluated,
       referenceRows,
+      refRows,
       fkt,
       fktSd,
       fktValid,
       ec20,
       ec50,
       ecTarget,
+      refEc20,
+      refEc50,
+      refEcTarget,
+      refLid,
       targetPct,
       lid,
       contactTimes,
@@ -1000,6 +1094,8 @@
     probToProbit,
     probitToProb,
     analyzeDaphnia,
+    computeVibrioRefStockMgL,
+    computeVibrioRefConcMgL,
     analyzeVibrio,
     formatNum,
     formatSci,

@@ -770,7 +770,7 @@
                 <select id="vibrio-type" class="input">
                   <option value="sample">Test Sample</option>
                   <option value="control">2% NaCl Control</option>
-                  <option value="reference">ZnSO₄·7H₂O Ref (219.8 mg/L)</option>
+                  <option value="reference">ZnSO₄·7H₂O Reference</option>
                 </select>
               </div>
               <div class="form-field">
@@ -781,9 +781,55 @@
                   <option value="5">5 min (I₅)</option>
                 </select>
               </div>
-              <div class="form-field">
+              <div class="form-field" id="vibrio-conc-field">
                 <label for="vibrio-conc">Conc. / Dilution (<span class="unit-label">g/mL</span>)</label>
                 <input type="number" step="any" id="vibrio-conc" class="input input-mono" placeholder="0 = Control" required />
+              </div>
+              <div class="form-field full vibrio-ref-box" id="vibrio-ref-fields" hidden>
+                <div class="vibrio-ref-header">
+                  <span>Original ZnSO₄·7H₂O Stock</span>
+                  <div class="segmented" id="vibrio-ref-stock-mode">
+                    <button type="button" class="active" data-ref-mode="einwaage">Einwaage</button>
+                    <button type="button" data-ref-mode="direct">Direct mg/L</button>
+                  </div>
+                </div>
+                <div class="vibrio-ref-subgrid" id="vibrio-ref-einwaage-row">
+                  <label class="vibrio-mini-field">
+                    <span>Einwaage (mg)</span>
+                    <input type="number" step="any" min="0.0001" id="vibrio-ref-mass" class="input input-mono" value="21.98" placeholder="e.g. 21.98" />
+                  </label>
+                  <label class="vibrio-mini-field">
+                    <span>Flask Vol. (mL)</span>
+                    <input type="number" step="any" min="0.0001" id="vibrio-ref-vol" class="input input-mono" value="100" placeholder="e.g. 100" />
+                  </label>
+                </div>
+                <div class="vibrio-ref-subgrid" id="vibrio-ref-direct-row" hidden>
+                  <label class="vibrio-mini-field full">
+                    <span>Original Stock Conc. (mg/L ZnSO₄·7H₂O)</span>
+                    <input type="number" step="any" min="0.0001" id="vibrio-ref-direct" class="input input-mono" value="219.8" placeholder="e.g. 219.8" />
+                  </label>
+                </div>
+                <div class="vibrio-ref-stock-bar">
+                  <span id="vibrio-ref-stock-preview" class="mono">Stock: 219.80 mg/L ZnSO₄·7H₂O</span>
+                  <button type="button" id="btn-vibrio-recalc-ref" class="btn btn-xs btn-ghost" hidden title="Recalculate existing ZnSO₄·7H₂O readings using this stock concentration">Apply to existing</button>
+                </div>
+                <div class="vibrio-ref-header" style="margin-top: 6px;">
+                  <span>Dilution Ratio (Zn Solution + 2% NaCl)</span>
+                </div>
+                <div class="vibrio-ref-subgrid">
+                  <label class="vibrio-mini-field">
+                    <span>ZnSO₄ Sol. (mL)</span>
+                    <input type="number" step="any" min="0" id="vibrio-zn-ml" class="input input-mono" value="1" placeholder="e.g. 0.5" />
+                  </label>
+                  <label class="vibrio-mini-field">
+                    <span>2% NaCl (mL)</span>
+                    <input type="number" step="any" min="0" id="vibrio-nacl-ml" class="input input-mono" value="0" placeholder="e.g. 0.5" />
+                  </label>
+                </div>
+                <div class="live-preview-box vibrio-ref-result">
+                  <span id="vibrio-ref-ratio-label">Ratio: 1.000 mL/mL</span>
+                  <strong id="vibrio-ref-conc-preview">219.80 mg/L ZnSO₄·7H₂O</strong>
+                </div>
               </div>
               <div class="form-field">
                 <label for="vibrio-well">Well / Rep <span class="form-hint">optional</span></label>
@@ -840,6 +886,11 @@
                   <option value="20">EC20 (20% toxic)</option>
                 </select>
               </label>
+              <div class="segmented segmented-xs" id="vibrio-dataset-mode" title="Choose which dataset to display in Vibrio graphs and KPIs">
+                <button type="button" class="active" data-vibrio-dataset="sample">Test Sample</button>
+                <button type="button" data-vibrio-dataset="reference">ZnSO₄·7H₂O Ref</button>
+                <button type="button" data-vibrio-dataset="both">Both</button>
+              </div>
             </div>
             <button type="button" id="btn-vibrio-export-csv" class="btn btn-sm">Export Vibrio CSV</button>
           </div>

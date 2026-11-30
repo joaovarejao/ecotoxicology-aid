@@ -287,7 +287,7 @@
           <div class="doc-stat"><span>Test Temp</span><strong>15 ± 1 °C</strong></div>
           <div class="doc-stat"><span>Salinity</span><strong>20 g/L NaCl (2%, ~29 mS/cm)</strong></div>
           <div class="doc-stat"><span>Toxic Threshold</span><strong>Inhibition &gt; 20%</strong></div>
-          <div class="doc-stat"><span>Reference</span><strong>ZnSO₄·7H₂O (219.8 mg/L)</strong></div>
+          <div class="doc-stat"><span>Reference</span><strong>ZnSO₄·7H₂O (from Einwaage, ISO ref ~219.8 mg/L)</strong></div>
         </div>
 
         <h4>1. Principle &amp; Endpoints</h4>
@@ -343,7 +343,7 @@
           <div>
             <ol class="doc-list">
               <li>Pre-temper plates, media, samples &amp; references <strong>≥30 min at 15 °C</strong>.</li>
-              <li>Prepare dilution series, ZnSO₄·7H₂O reference (219.8 mg/L), and 2% NaCl controls in a transparent 96-well plate (2 parallel replicates/step).</li>
+              <li>Prepare dilution series, ZnSO₄·7H₂O reference dilutions (computed from Einwaage &amp; Zn:NaCl mL/mL ratio, e.g. ISO ref 219.8 mg/L = 21.98 mg/100 mL), and 2% NaCl controls in a transparent 96-well plate (2 parallel replicates/step).</li>
               <li>Pipette <strong>50 µL</strong> bacterial suspension into a <strong>white 96-well plate</strong> → incubate 15 min (15–23 °C) → cover &amp; stabilize <strong>30 min at 15 °C</strong>.</li>
               <li>Read initial luminescence <strong>I₀</strong>.</li>
               <li>Immediately transfer <strong>250 µL</strong> sample/reference/control (total <strong>300 µL/well</strong>) into white plate at 15 ± 1 °C.</li>
