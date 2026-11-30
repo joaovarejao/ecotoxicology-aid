@@ -2010,11 +2010,17 @@ table.sci-table tbody tr.row-highlighted {
 
 /* ---------- Vibrio ZnSO4·7H2O Reference Einwaage & Ratio Box ---------- */
 .vibrio-ref-box {
+  display: flex;
+  flex-direction: column;
   background: var(--bg-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 9px 10px;
   gap: 7px;
+}
+
+.vibrio-stock-card {
+  margin-bottom: 11px;
 }
 
 .vibrio-ref-header {

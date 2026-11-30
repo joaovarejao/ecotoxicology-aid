@@ -762,6 +762,35 @@
             <h2 class="section-title" id="vibrio-form-title">New Vibrio Reading</h2>
             <span class="form-hint">ISO 11348-2 · 15 °C</span>
           </div>
+          <div class="vibrio-ref-box vibrio-stock-card" id="vibrio-ref-stock-box">
+            <div class="vibrio-ref-header">
+              <span>Original ZnSO₄·7H₂O Stock</span>
+              <div class="segmented" id="vibrio-ref-stock-mode">
+                <button type="button" class="active" data-ref-mode="einwaage">Einwaage</button>
+                <button type="button" data-ref-mode="direct">Direct mg/L</button>
+              </div>
+            </div>
+            <div class="vibrio-ref-subgrid" id="vibrio-ref-einwaage-row">
+              <label class="vibrio-mini-field">
+                <span>Einwaage (mg)</span>
+                <input type="number" step="any" min="0.0001" id="vibrio-ref-mass" class="input input-mono" value="21.98" placeholder="e.g. 21.98" />
+              </label>
+              <label class="vibrio-mini-field">
+                <span>Flask Vol. (mL)</span>
+                <input type="number" step="any" min="0.0001" id="vibrio-ref-vol" class="input input-mono" value="100" placeholder="e.g. 100" />
+              </label>
+            </div>
+            <div class="vibrio-ref-subgrid" id="vibrio-ref-direct-row" hidden>
+              <label class="vibrio-mini-field full">
+                <span>Original Stock Conc. (mg/L ZnSO₄·7H₂O)</span>
+                <input type="number" step="any" min="0.0001" id="vibrio-ref-direct" class="input input-mono" value="219.8" placeholder="e.g. 219.8" />
+              </label>
+            </div>
+            <div class="vibrio-ref-stock-bar">
+              <span id="vibrio-ref-stock-preview" class="mono">Stock: 219.80 mg/L ZnSO₄·7H₂O</span>
+              <button type="button" id="btn-vibrio-recalc-ref" class="btn btn-xs btn-ghost" hidden title="Recalculate existing ZnSO₄·7H₂O readings using this stock concentration">Apply to existing</button>
+            </div>
+          </div>
           <form id="vibrio-form" autocomplete="off">
             <input type="hidden" id="vibrio-edit-id" value="" />
             <input type="hidden" id="vibrio-legacy-contact" value="" />
@@ -784,33 +813,6 @@
               </div>
               <div class="form-field full vibrio-ref-box" id="vibrio-ref-fields" hidden>
                 <div class="vibrio-ref-header">
-                  <span>Original ZnSO₄·7H₂O Stock</span>
-                  <div class="segmented" id="vibrio-ref-stock-mode">
-                    <button type="button" class="active" data-ref-mode="einwaage">Einwaage</button>
-                    <button type="button" data-ref-mode="direct">Direct mg/L</button>
-                  </div>
-                </div>
-                <div class="vibrio-ref-subgrid" id="vibrio-ref-einwaage-row">
-                  <label class="vibrio-mini-field">
-                    <span>Einwaage (mg)</span>
-                    <input type="number" step="any" min="0.0001" id="vibrio-ref-mass" class="input input-mono" value="21.98" placeholder="e.g. 21.98" />
-                  </label>
-                  <label class="vibrio-mini-field">
-                    <span>Flask Vol. (mL)</span>
-                    <input type="number" step="any" min="0.0001" id="vibrio-ref-vol" class="input input-mono" value="100" placeholder="e.g. 100" />
-                  </label>
-                </div>
-                <div class="vibrio-ref-subgrid" id="vibrio-ref-direct-row" hidden>
-                  <label class="vibrio-mini-field full">
-                    <span>Original Stock Conc. (mg/L ZnSO₄·7H₂O)</span>
-                    <input type="number" step="any" min="0.0001" id="vibrio-ref-direct" class="input input-mono" value="219.8" placeholder="e.g. 219.8" />
-                  </label>
-                </div>
-                <div class="vibrio-ref-stock-bar">
-                  <span id="vibrio-ref-stock-preview" class="mono">Stock: 219.80 mg/L ZnSO₄·7H₂O</span>
-                  <button type="button" id="btn-vibrio-recalc-ref" class="btn btn-xs btn-ghost" hidden title="Recalculate existing ZnSO₄·7H₂O readings using this stock concentration">Apply to existing</button>
-                </div>
-                <div class="vibrio-ref-header" style="margin-top: 6px;">
                   <span>Dilution Ratio (Zn Solution + 2% NaCl)</span>
                 </div>
                 <div class="vibrio-ref-subgrid">
